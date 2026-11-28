@@ -36,7 +36,8 @@ kitty_graphics = false
 {{- if eq .chezmoi.os "linux" }}{{ with lookPath "zsh" }}
 # Open panes in zsh. Without this herdr uses $SHELL, which is bash on a
 # codespace (the remote server inherits the container's env, not the chsh'd
-# login shell), so every SSH session needed a manual `exec zsh`
+# login shell), so every SSH session needed a manual `exec zsh`.
+# Panes that herdr-core starts ignore this: see ~/.config/herdr-core/config.toml
 default_shell = {{ . | quote }}
 {{- end }}{{ end }}
 
