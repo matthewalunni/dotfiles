@@ -1,0 +1,9 @@
+{{- if eq .chezmoi.os "linux" }}{{ with lookPath "zsh" -}}
+# herdr-core config (herdr-core reads only this file, not ~/.config/herdr).
+# Reference: https://github.com/herdrdev/herdr-core#readme
+
+# Open new panes in zsh. Without this herdr-core uses $SHELL, and a codespace
+# sets SHELL=/bin/bash in /etc/environment for every SSH session, even though
+# the login shell in /etc/passwd is zsh. Read fresh for each new shell.
+shell = [{{ . | quote }}]
+{{ end }}{{ end -}}
