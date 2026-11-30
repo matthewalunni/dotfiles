@@ -14,7 +14,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, focused, run, exec, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
-import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, SIDEBAR_FOCUSED_KEY, LEAVE_ASK_KEY } from "../lib/sidebar.js";
+import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
 import { registerFocus } from "./focus.js";
@@ -63,7 +63,6 @@ export default class SidebarView extends View {
     this.lastTerminal = null; // the terminal esc gives the keyboard back to
     this.hadFocus = false;
     this.seenAsk = shared(FOCUS_ASK_KEY) ?? null;
-    this.seenLeave = shared(LEAVE_ASK_KEY) ?? null;
     this.ctrlW = false; // Ctrl-w pressed: the next h / l is a window move
     // The machine the sidebar shows (null: this computer), or undefined for all of them.
     try {
@@ -92,16 +91,9 @@ export default class SidebarView extends View {
       }
       redraw = true;
     }
-    const leave = shared(LEAVE_ASK_KEY) ?? null;
-    if (leave !== this.seenLeave) {
-      this.seenLeave = leave;
-      if (this.focusedHere()) this.leave();
-    }
     const has = this.focusedHere();
     if (has !== this.hadFocus) {
       this.hadFocus = has;
-      // Ctrl-a h / l (views/bar.js) ask whether the sidebar has the keyboard.
-      setShared(SIDEBAR_FOCUSED_KEY, has);
       redraw = true;
     }
     if (this.spinning) {

@@ -385,11 +385,9 @@ Clicking a Teams row puts that terminal on screen.
   sidebar (folded lanes are skipped), and ⌥⇧↓ / ⌥⇧↑ to the next / previous one
   that needs you. While Teams is shown, ⌘1–9, ⌘] and ⌘[ also follow its order
   and stay on Teams.
-- Ctrl-a h / Ctrl-a l move between the sidebar and the terminal: on Teams
-  the sidebar is the pane left of the terminal, so Ctrl-a h from the leftmost
-  pane steps into it and Ctrl-a l steps back. Inside the sidebar, Ctrl-w l
-  works too. Elsewhere both stay ordinary pane moves; Ctrl-w is never taken
-  from terminals.
+- ⌘K moves the keyboard into the sidebar; Esc (or Ctrl-w l) gives it back to
+  the terminal. Ctrl-a stays your pane prefix and Ctrl-w is never taken from
+  terminals.
 - The machine chips under the title (All, Mac, dev…) show each machine's
   agents, a spinner while one works, and what needs you there. Click one to
   show only that machine; click it again for all.

@@ -170,21 +170,11 @@ test("keys: ⌘K gives the Teams sidebar the keyboard", async () => {
   assert.equal(keys["layout:deck"]["cmd-k"], "deck.sidebar");
 });
 
-test("paneMove: on Teams the sidebar is the pane left of the terminal; elsewhere ctrl-a h / l are plain pane moves", async () => {
-  const { paneMove } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
-  assert.equal(paneMove("left", { onTeams: true, inSidebar: false }), "left-or-sidebar");
-  assert.equal(paneMove("right", { onTeams: true, inSidebar: false }), "pane");
-  assert.equal(paneMove("right", { onTeams: true, inSidebar: true }), "leave");
-  assert.equal(paneMove("left", { onTeams: true, inSidebar: true }), "stay");
-  assert.equal(paneMove("left", { onTeams: false, inSidebar: false }), "pane");
-  assert.equal(paneMove("right", { onTeams: false, inSidebar: true }), "pane");
-});
-
-test("keys: ctrl-a h / l on the deck go through Deck (pane or sidebar); the global ones stay pane moves", async () => {
+test("keys: the deck binds no ctrl-a chord, so ctrl-a h / j / k / l stay the global pane moves; ctrl-w stays the terminals'", async () => {
   const fs = await import("node:fs");
   const keys = JSON.parse(fs.readFileSync(new URL("../../dot_config/herdr-app/keys.json", import.meta.url), "utf8"));
-  assert.equal(keys["layout:deck"]["ctrl-a h"], "deck.pane:left");
-  assert.equal(keys["layout:deck"]["ctrl-a l"], "deck.pane:right");
+  assert.deepEqual(Object.keys(keys["layout:deck"]).filter((k) => k.startsWith("ctrl-a")), []);
   assert.equal(keys.global["ctrl-a h"], "pane.go:left");
-  assert.equal(keys.global["ctrl-w h"], undefined, "ctrl-w stays the terminals' (delete word)");
+  assert.equal(keys.global["ctrl-a l"], "pane.go:right");
+  for (const scope of Object.values(keys)) assert.ok(!Object.keys(scope).some((k) => k.startsWith("ctrl-w")), "no ctrl-w binding");
 });

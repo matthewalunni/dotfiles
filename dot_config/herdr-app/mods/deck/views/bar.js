@@ -11,7 +11,7 @@ import { deckTokens } from "../lib/tokens.js";
 import { currentStore, VIEW_KEY, ISSUE_FROM_KEY } from "../data.js";
 import { nextHolding } from "../lib/board.js";
 import { navChild, agentNumber, shownChild } from "../lib/views.js";
-import { chatCommand, step, NAV_KEY, FOCUS_ASK_KEY, SIDEBAR_FOCUSED_KEY, LEAVE_ASK_KEY, paneMove } from "../lib/sidebar.js";
+import { chatCommand, step, NAV_KEY, FOCUS_ASK_KEY } from "../lib/sidebar.js";
 import { keyChip } from "./ui.js";
 import { openKeys } from "./keys.js";
 import { openNewTask } from "./newtask.js";
@@ -61,8 +61,6 @@ export function runCommand(c) {
   if (chat) return stepChat(chat);
   // ⌘K: Neovim keys in the Teams sidebar (showing Teams first). The sidebar
   // takes the keyboard on its next tick (mods have no setTimeout to wait for its draw).
-  const pane = /^pane:(left|right)$/.exec(cmd);
-  if (pane) return movePane(/** @type {"left"|"right"} */ (pane[1]));
   if (cmd === "sidebar") {
     if (shownChild(shared("layout"), shared(VIEW_KEY)) !== GO.teams) goTo(GO.teams, { agent: false });
     return void setShared(FOCUS_ASK_KEY, Date.now());
@@ -116,22 +114,6 @@ function stepChat({ dir, needs }) {
   const target = step(needs ? nav.needs ?? [] : nav.rows ?? [], focused()?.terminal ?? null, dir);
   if (!target) return void notify({ title: needs ? "Nothing needs you" : "No conversations", level: "info" });
   run("agent.focus", { terminal: target });
-}
-
-/**
- * Ctrl-a h / l: the pane to the left / right, as everywhere; on Teams the
- * sidebar counts as the pane left of the terminal (lib/sidebar.js paneMove).
- * @param {"left"|"right"} dir
- */
-function movePane(dir) {
-  const onTeams = shownChild(shared("layout"), shared(VIEW_KEY)) === GO.teams;
-  const what = paneMove(dir, { onTeams, inSidebar: shared(SIDEBAR_FOCUSED_KEY) === true });
-  if (what === "stay") return;
-  if (what === "leave") return void setShared(LEAVE_ASK_KEY, Date.now());
-  const before = focused()?.pane ?? null;
-  run("pane.go", { direction: dir });
-  // Nothing further left (pane.go applies at once): step into the sidebar.
-  if (what === "left-or-sidebar" && (focused()?.pane ?? null) === before) setShared(FOCUS_ASK_KEY, Date.now());
 }
 
 /** Opens `issue`'s page; j / k there use the default order (none handed over). */
