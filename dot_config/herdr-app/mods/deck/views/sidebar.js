@@ -47,6 +47,7 @@ const focusTerminal = (address) => address && run("agent.focus", { terminal: add
 export default class SidebarView extends View {
   init(_p, cx) {
     this.asks = {}; // team slug -> parseQueue(...)
+    this.tried = new Set(); // team slugs whose queue we have tried to read
     this.asking = false;
     this.folds = loadFolds(); // key -> open (true) / folded (false)
     this.order = "";
@@ -80,6 +81,8 @@ export default class SidebarView extends View {
     const ask = shared(FOCUS_ASK_KEY) ?? null;
     if (ask !== this.seenAsk) {
       this.seenAsk = ask;
+      // Start where the gutter counted from: the conversation on screen.
+      if (this.selectedLine != null) this.vim = { ...this.vim, cursor: this.selectedLine, count: "", prefix: "" };
       try {
         this.handle.focus();
       } catch {
@@ -97,6 +100,17 @@ export default class SidebarView extends View {
       redraw = true;
     }
     if (redraw) cx.notify();
+    // A team that showed up after the first read (terminals load a beat after a
+    // reload) gets its queue now instead of at the next 30 s read.
+    if (!this.asking && this.unreadTeams()) this.readAsks(cx);
+  }
+
+  /** Whether a team with an ask command has had no read tried yet (checked at most once a second). */
+  unreadTeams() {
+    const now = Date.now();
+    if (now - (this.unreadAt ?? 0) < 1000) return false;
+    this.unreadAt = now;
+    return this.model().teams.some((t) => t.askCmd && t.orchestrator && !this.tried.has(t.slug));
   }
 
   focusedHere() {
@@ -119,6 +133,7 @@ export default class SidebarView extends View {
     this.asking = true;
     cx.spawn(async (cx) => {
       for (const t of teams) {
+        this.tried.add(t.slug);
         try {
           // ~/.local/bin is where `race` lives on both machines; a non-login sh may not have it.
           const r = await exec("sh", ["-c", `PATH="$HOME/.local/bin:$PATH"; ${t.askCmd}`], { on: t.orchestrator.machine, timeout: ASK_TIMEOUT });
@@ -385,45 +400,14 @@ export default class SidebarView extends View {
     });
 
     // Every drawn row is a line the cursor can sit on (lib/sidebarkeys.js).
+    // Rows are collected first: the gutter's numbers need to know which line they count from.
     const lines = [];
-    const list = [];
+    const entries = [];
     const visible = []; // what ⌥↑/⌥↓ walk: the conversations drawn, top to bottom (folded ones skipped)
-    const cursor = this.vim.cursor;
     const add = (line, el, gap = 0) => {
-      const i = lines.length;
       lines.push(line);
-      if (!vim) {
-        list.push(gap ? div().w_full().pt(gap).child(el) : el);
-        return i;
-      }
-      const cur = i === cursor;
-      list.push(
-        h_flex()
-          .w_full()
-          .when(gap > 0, (r) => r.pt(gap))
-          .items_center()
-          .child(
-            div()
-              .flex_none()
-              .w(22)
-              .pr(4)
-              .text_right()
-              .font_family(MONO)
-              .text_size(10.5)
-              .text_color(cur ? k.strong : k.muted)
-              .child(gutter(i, cursor)),
-          )
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .rounded(7)
-              .border_1()
-              .border_color(cur ? k.brand : k.chrome)
-              .child(el),
-          ),
-      );
-      return i;
+      entries.push({ el, gap });
+      return lines.length - 1;
     };
 
     // Needs you / Working
@@ -587,6 +571,38 @@ export default class SidebarView extends View {
 
     this.lines = lines;
     if (this.vim.cursor >= lines.length && lines.length) this.vim = { ...this.vim, cursor: lines.length - 1 };
+    // The gutter is always shown: with the keyboard here it counts from the cursor,
+    // otherwise from the conversation on screen (so ⌘K then 5j goes where it says).
+    const selected = lines.findIndex((l) => l.address && sameTerminal(f, l.address));
+    this.selectedLine = selected >= 0 ? selected : null;
+    const ref = vim ? this.vim.cursor : selected >= 0 ? selected : 0;
+    const list = entries.map(({ el, gap }, i) => {
+      const cur = vim && i === ref;
+      return h_flex()
+        .w_full()
+        .when(gap > 0, (r) => r.pt(gap))
+        .items_center()
+        .child(
+          div()
+            .flex_none()
+            .w(22)
+            .pr(4)
+            .text_right()
+            .font_family(MONO)
+            .text_size(10.5)
+            .text_color(i === ref ? k.strong : k.muted)
+            .child(gutter(i, ref)),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .rounded(7)
+            .border_1()
+            .border_color(cur ? k.brand : k.chrome)
+            .child(el),
+        );
+    });
 
     // Hand the conversation keys (views/bar.js) what to walk, when it changes.
     const nav = { rows: [...new Set(visible)], needs };
