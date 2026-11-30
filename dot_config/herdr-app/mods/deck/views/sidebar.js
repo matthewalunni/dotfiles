@@ -6,7 +6,7 @@
 // labels and their asks from the orchestrator's deck.asks command (`race
 // queue`), read every 30 s.
 //
-// ⌘K (deck.sidebar, views/bar.js) gives it the keyboard: Neovim keys from
+// ⌘K (deck.sidebar, views/bar.js) gives it the keyboard, and again takes it back: Neovim keys from
 // lib/sidebarkeys.js move a cursor over the lines, with relative numbers in a
 // gutter (5j, gg, G, ]n, za, / ...). Enter opens; esc gives the keyboard back.
 import { View, div, svg } from "gpui-kit";
@@ -82,12 +82,17 @@ export default class SidebarView extends View {
     const ask = shared(FOCUS_ASK_KEY) ?? null;
     if (ask !== this.seenAsk) {
       this.seenAsk = ask;
-      // Start where the gutter counted from: the conversation on screen.
-      if (this.selectedLine != null) this.vim = { ...this.vim, cursor: this.selectedLine, count: "", prefix: "" };
-      try {
-        this.handle.focus();
-      } catch {
-        // closed meanwhile
+      // ⌘K toggles: with the keyboard here, give it back to the terminal.
+      if (this.focusedHere()) {
+        this.leave();
+      } else {
+        // Start where the gutter counted from: the conversation on screen.
+        if (this.selectedLine != null) this.vim = { ...this.vim, cursor: this.selectedLine, count: "", prefix: "" };
+        try {
+          this.handle.focus();
+        } catch {
+          // closed meanwhile
+        }
       }
       redraw = true;
     }
@@ -687,7 +692,7 @@ export default class SidebarView extends View {
         .child(div().flex_1())
         .child(this.hint(k, "⏎", "open"))
         .child(this.hint(k, "o", "peek"))
-        .child(this.hint(k, "esc", "back"));
+        .child(this.hint(k, "⌘K", "back"));
     } else {
       footer.child(this.hint(k, "⌘K", "vim keys")).child(this.hint(k, "⌥↑↓", "next")).child(this.hint(k, "⌥⇧↑↓", "needs you"));
     }

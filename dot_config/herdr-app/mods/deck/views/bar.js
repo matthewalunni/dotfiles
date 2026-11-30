@@ -59,8 +59,8 @@ export function runCommand(c) {
   if (n) return showAgent(n);
   const chat = chatCommand(cmd);
   if (chat) return stepChat(chat);
-  // ⌘K: Neovim keys in the Teams sidebar (showing Teams first). The sidebar
-  // takes the keyboard on its next tick (mods have no setTimeout to wait for its draw).
+  // ⌘K: in and out of the Teams sidebar's Neovim keys (showing Teams first). The sidebar
+  // takes the keyboard, or gives it back, on its next tick (mods have no setTimeout to wait for its draw).
   if (cmd === "sidebar") {
     if (shownChild(shared("layout"), shared(VIEW_KEY)) !== GO.teams) goTo(GO.teams, { agent: false });
     return void setShared(FOCUS_ASK_KEY, Date.now());
