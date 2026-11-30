@@ -14,7 +14,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, focused, run, exec, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
-import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY } from "../lib/sidebar.js";
+import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, SIDEBAR_FOCUSED_KEY, LEAVE_ASK_KEY } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
 import { registerFocus } from "./focus.js";
@@ -63,6 +63,8 @@ export default class SidebarView extends View {
     this.lastTerminal = null; // the terminal esc gives the keyboard back to
     this.hadFocus = false;
     this.seenAsk = shared(FOCUS_ASK_KEY) ?? null;
+    this.seenLeave = shared(LEAVE_ASK_KEY) ?? null;
+    this.ctrlW = false; // Ctrl-w pressed: the next h / l is a window move
     // The machine the sidebar shows (null: this computer), or undefined for all of them.
     try {
       const saved = JSON.parse(localStorage.getItem(MACHINE) ?? "null");
@@ -90,9 +92,16 @@ export default class SidebarView extends View {
       }
       redraw = true;
     }
+    const leave = shared(LEAVE_ASK_KEY) ?? null;
+    if (leave !== this.seenLeave) {
+      this.seenLeave = leave;
+      if (this.focusedHere()) this.leave();
+    }
     const has = this.focusedHere();
     if (has !== this.hadFocus) {
       this.hadFocus = has;
+      // Ctrl-a h / l (views/bar.js) ask whether the sidebar has the keyboard.
+      setShared(SIDEBAR_FOCUSED_KEY, has);
       redraw = true;
     }
     if (this.spinning) {
@@ -196,6 +205,19 @@ export default class SidebarView extends View {
     // ⌘ and ⌥ chords are the app's (⌥⌘2, ⌥↓…): let them through.
     if (m.platform || m.alt) return;
     const key = String(e?.key ?? "");
+    // Ctrl-w l: back to the terminal, as from a Vim file tree (Ctrl-w h stays: nothing is left of here).
+    if (this.ctrlW) {
+      this.ctrlW = false;
+      if (key === "l" || key === "right") this.leave();
+      cx.stop_propagation();
+      cx.notify();
+      return;
+    }
+    if (m.control && key === "w") {
+      this.ctrlW = true;
+      cx.stop_propagation();
+      return;
+    }
     if (this.searching) {
       if (key === "escape") {
         this.searching = false;
@@ -268,9 +290,14 @@ export default class SidebarView extends View {
         return;
       }
       case "leave":
-        if (this.lastTerminal) focusTerminal(this.lastTerminal);
+        this.leave();
         return;
     }
+  }
+
+  /** Gives the keyboard back to the terminal it came from. */
+  leave() {
+    if (this.lastTerminal) focusTerminal(this.lastTerminal);
   }
 
   // ---------- pieces ----------

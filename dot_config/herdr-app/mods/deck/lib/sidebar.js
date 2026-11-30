@@ -258,6 +258,23 @@ export function filterByMachine(model, machine) {
 export const NAV_KEY = "deck.sidebar.nav";
 /** ⌘K (views/bar.js) sets this to a new value; the Teams sidebar takes the keyboard when it changes. */
 export const FOCUS_ASK_KEY = "deck.sidebar.focusAsk";
+/** The Teams sidebar has the keyboard (it writes this when that changes). */
+export const SIDEBAR_FOCUSED_KEY = "deck.sidebar.focused";
+/** Ctrl-a l (views/bar.js) sets this to a new value; the sidebar gives the keyboard back to the terminal. */
+export const LEAVE_ASK_KEY = "deck.sidebar.leaveAsk";
+
+/**
+ * Ctrl-a h / l on the Deck: what moving left or right does.
+ * "leave": the sidebar has the keyboard and right goes back to the terminal.
+ * "left-or-sidebar": try the pane on the left; on Teams with none there, enter the sidebar.
+ * "pane": an ordinary pane move.
+ * @param {"left"|"right"} dir @param {{ onTeams: boolean, inSidebar: boolean }} s
+ */
+export function paneMove(dir, { onTeams, inSidebar }) {
+  if (onTeams && inSidebar) return dir === "right" ? "leave" : "stay";
+  if (onTeams && dir === "left") return "left-or-sidebar";
+  return "pane";
+}
 
 /**
  * One step through `list` from the focused terminal: dir 1 down, -1 up, wrapping.

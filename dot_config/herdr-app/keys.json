@@ -142,6 +142,8 @@
     "cmd-8": "deck.agent:8",
     "cmd-9": "deck.agent:9",
     "cmd-k": "deck.sidebar",
+    "ctrl-a h": "deck.pane:left",
+    "ctrl-a l": "deck.pane:right",
     "alt-down": "deck.chat:next",
     "alt-up": "deck.chat:prev",
     "alt-shift-down": "deck.chat:next-needs",
