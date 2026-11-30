@@ -49,7 +49,8 @@ export function focusAgent() {
  */
 export function goTo(child, { agent = true } = {}) {
   showView(child);
-  if (child === "deck-terminal") return agent ? focusAgent() : undefined;
+  // Terminal and Teams both show the active terminal: it takes the keyboard.
+  if (child === "deck-terminal" || child === "deck-teams") return agent ? focusAgent() : undefined;
   focusView(child);
 }
 

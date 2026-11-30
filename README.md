@@ -385,6 +385,8 @@ Clicking a Teams row puts that terminal on screen.
   sidebar (folded lanes are skipped), and ⌥⇧↓ / ⌥⇧↑ to the next / previous one
   that needs you. While Teams is shown, ⌘1–9, ⌘] and ⌘[ also follow its order
   and stay on Teams.
+- On the deck layout, ⌘K and ⌥↑ / ⌥↓ / ⌥⇧↑ / ⌥⇧↓ belong to Teams, so they no
+  longer reach programs in the deck's terminals (⌘K won't clear the screen).
 - ⌘K moves the keyboard into the sidebar and, pressed again, back to the
   terminal (Esc or Ctrl-w l also go back). Ctrl-a stays your pane prefix and Ctrl-w is never taken from
   terminals.

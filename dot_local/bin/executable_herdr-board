@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 //
-// herdr-board — change the Herdr Deck board (for the deck chat agent).
+// herdr-board — change the Herdr Deck board (for team orchestrators: terminals labelled deck.role=orchestrator).
 //
 //   herdr-board move <card> <column>        column: started, build, verify, landed (or done)
 //   herdr-board dismiss <card>              off the waiting list, into Landed

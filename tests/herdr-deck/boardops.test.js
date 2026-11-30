@@ -69,8 +69,8 @@ test("columnFor: keys, labels and done; nothing for holding or unknown", () => {
 const op = (o) => ({ id: "x", t: 1, op: "dismiss", ref: "TF-8", from: "t22", ...o });
 
 test("planOp: only the chat agent; the card must exist and fit the op", () => {
-  assert.match(planOp(op({ from: "t9" }), issues, "t22").error, /only the deck chat agent/);
-  assert.match(planOp(op({}), issues, null).error, /only the deck chat agent/);
+  assert.match(planOp(op({ from: "t9" }), issues, "t22").error, /only an orchestrator/);
+  assert.match(planOp(op({}), issues, null).error, /only an orchestrator/);
   assert.match(planOp(op({ ref: "TF-1" }), issues, "t22").error, /no card TF-1/);
   assert.match(planOp(op({ ref: "B-3" }), issues, "t22").error, /backlog card/);
   assert.match(planOp(op({ op: "start" }), issues, "t22").error, /not a backlog card/);
@@ -111,11 +111,26 @@ test("planOp: goal-new needs no card; goal needs a card and a goal; chat only", 
   const op = (o) => ({ id: "x", t: 1, from: "t22", ...o });
   assert.deepEqual(planOp(op({ op: "goal-new", ref: "Ship chat", days: 14, project: "deck" }), issues, "t22"),
     { goalNew: { title: "Ship chat", days: 14, project: "deck", start: null, doneWhen: null } });
-  assert.match(planOp(op({ op: "goal-new", ref: "Ship", from: "t9" }), issues, "t22").error, /only the deck chat agent/);
+  assert.match(planOp(op({ op: "goal-new", ref: "Ship", from: "t9" }), issues, "t22").error, /only an orchestrator/);
   assert.deepEqual(planOp(op({ op: "goal", ref: "tf-8", goal: "G-1" }), issues, "t22"), { issue: issues[0], goal: "G-1" });
   assert.match(planOp(op({ op: "goal", ref: "TF-8" }), issues, "t22").error, /goal needs a goal/);
   assert.match(planOp(op({ op: "goal", ref: "TF-1", goal: "G-1" }), issues, "t22").error, /no card TF-1/);
   const disc = [{ key: "backlog|e", id: "B-3", kind: "backlog", discarded: true }];
   assert.match(planOp(op({ op: "goal", ref: "B-3", goal: "G-1" }), disc, "t22").error, /discarded/);
   assert.equal(planOp(op({ op: "goal", ref: "B-3", goal: "none" }), disc, "t22").goal, "none");
+});
+
+test("boardWriters: live local orchestrators and the old chat agent may change the board; planOp takes the list", async () => {
+  const { boardWriters, planOp } = await import("../../dot_config/herdr-app/mods/deck/lib/boardops.js");
+  const ts = [
+    { address: "t5", state: "live", labels: { "deck.role": "orchestrator" } },
+    { address: "dev/t1n", state: "live", labels: { "deck.role": "orchestrator" } },
+    { address: "t6", state: "finished", labels: { "deck.role": "orchestrator" } },
+    { address: "t7", state: "live", labels: { "deck.role": "lane" } },
+  ];
+  assert.deepEqual(boardWriters(ts, null), ["t5"]);
+  assert.deepEqual(boardWriters(ts, "t3b"), ["t5", "t3b"]);
+  const writers = boardWriters(ts, null);
+  assert.equal(planOp({ op: "goal-new", ref: "Ship it", days: 7, from: "t5" }, [], writers).goalNew.title, "Ship it");
+  assert.match(planOp({ op: "goal-new", ref: "x", days: 7, from: "t7" }, [], writers).error, /only an orchestrator/);
 });

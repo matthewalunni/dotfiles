@@ -196,7 +196,7 @@ test("herdr-board review: the request is queued and planned for any live card", 
   assert.deepEqual(planOp({ ...op, ref: "TF-1", review: "needs-me" }, issues, "chat"), { issue: issues[1], review: "needs-me" });
   assert.match(planOp({ ...op, ref: "B-2" }, issues, "chat").error, /discarded/);
   assert.match(planOp({ ...op, review: "cheap" }, issues, "chat").error, /needs-me or unattended/);
-  assert.match(planOp(op, issues, "other").error, /only the deck chat agent/);
+  assert.match(planOp(op, issues, "other").error, /only an orchestrator/);
   for (const bad of [["review", "B-1"], ["review", "B-1", "cheap"], ["review", "B-1", "unattended", "x"]]) {
     const b = spawnSync("node", [BOARD, ...bad], { encoding: "utf8", env });
     assert.equal(b.status, 1, bad.join(" "));

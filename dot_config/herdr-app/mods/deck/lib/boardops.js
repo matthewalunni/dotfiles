@@ -102,12 +102,13 @@ const COLUMN_NAMES = () => PIN_COLUMNS.map((c) => String(STAGE_LABEL[c] ?? c).to
 /**
  * What applying `op` means, decided against the store before anything is
  * touched: { error } when it cannot apply, else { issue, column?, edit? }.
- * `from` must be the chat agent's terminal address (`chat`): other agents
- * cannot change the board.
- * @param {BoardOp} op @param {any[]} issues @param {string|null} chat
+ * `from` must be one of `writers` (boardWriters: the team orchestrators, and
+ * the retired deck chat agent if it still runs): other agents cannot change the board.
+ * @param {BoardOp} op @param {any[]} issues @param {string|string[]|null} writers
  */
-export function planOp(op, issues, chat) {
-  if (!chat || op.from !== chat) return { error: "only the deck chat agent can change the board" };
+export function planOp(op, issues, writers) {
+  const ok = (Array.isArray(writers) ? writers : writers ? [writers] : []).filter(Boolean);
+  if (!ok.includes(op.from)) return { error: "only an orchestrator (deck.role=orchestrator) or the deck chat agent can change the board" };
   // Goal values (days, start) are checked where the goal is made (lib/goals.js newGoal).
   if (op.op === "goal-new") {
     return { goalNew: { title: op.ref, days: op.days, project: op.project ?? null, start: op.start ?? null, doneWhen: op.doneWhen ?? null } };
@@ -166,4 +167,19 @@ export function planEdit(fields) {
 /** The result line the CLI waits for. @param {string} id @param {boolean} ok @param {string} message @param {number} now */
 export function resultLine(id, ok, message, now) {
   return JSON.stringify({ id, ok, message, t: now });
+}
+
+/**
+ * The terminals allowed to change the board: every live local terminal
+ * labelled deck.role=orchestrator (herdr-board writes the Mac's own inbox, so a
+ * remote one can't reach it), plus the retired deck-chat agent if it still runs.
+ * @param {any[]} terminals terminals() @param {string|null} chat findChatTerminal(...)
+ * @returns {string[]}
+ */
+export function boardWriters(terminals, chat) {
+  const out = (terminals ?? [])
+    .filter((t) => t && t.state === "live" && t.labels?.["deck.role"] === "orchestrator" && !String(t.address ?? "").includes("/"))
+    .map((t) => t.address);
+  if (chat) out.push(chat);
+  return out;
 }

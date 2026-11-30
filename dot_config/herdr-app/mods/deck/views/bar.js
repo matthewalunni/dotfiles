@@ -11,7 +11,7 @@ import { deckTokens } from "../lib/tokens.js";
 import { currentStore, VIEW_KEY, ISSUE_FROM_KEY } from "../data.js";
 import { nextHolding } from "../lib/board.js";
 import { navChild, agentNumber, shownChild } from "../lib/views.js";
-import { chatCommand, step, NAV_KEY, FOCUS_ASK_KEY } from "../lib/sidebar.js";
+import { chatCommand, step, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { keyChip } from "./ui.js";
 import { openKeys } from "./keys.js";
 import { openNewTask } from "./newtask.js";
@@ -111,7 +111,8 @@ function stepChat({ dir, needs }) {
   const onTeams = shownChild(shared("layout"), shared(VIEW_KEY)) === GO.teams;
   if (!needs && !onTeams) return void run(dir > 0 ? "agent.next" : "agent.prev");
   const nav = /** @type {any} */ (shared(NAV_KEY)) ?? {};
-  const target = step(needs ? nav.needs ?? [] : nav.rows ?? [], focused()?.terminal ?? null, dir);
+  const fo = focused();
+  const target = step(needs ? nav.needs ?? [] : nav.rows ?? [], qualifyTerminal(fo?.terminal, fo?.space), dir);
   if (!target) return void notify({ title: needs ? "Nothing needs you" : "No conversations", level: "info" });
   run("agent.focus", { terminal: target });
 }

@@ -176,17 +176,30 @@ export function agentOrder(model) {
 export function needsList(model) {
   const urgent = [], asked = [], solo = [];
   for (const t of model.teams) {
+    // Asks no lane row matches (an unlabelled or off-filter lane) belong to the team row.
+    const lead = t.orchestrator ?? t.lanes[0] ?? null;
     if (t.orchestrator?.waits) urgent.push(t.orchestrator.address);
+    else if (lead && unmatched(t) > 0) asked.push(lead.address);
     for (const l of t.lanes) (l.urgent ? urgent : l.waits ? asked : []).push(l.address);
   }
   for (const s of model.spaces) for (const a of s.agents) if (a.waits) solo.push(a.address);
   return [...urgent, ...asked, ...solo];
 }
 
-/** How many things need you: every team ask, plus each solo agent waiting. */
+/** A team's asks that no lane row carries. */
+const unmatched = (t) => Math.max(0, t.asks - t.lanes.reduce((n, l) => n + l.asks, 0));
+
+/**
+ * How many things need you, by the same rows needsList walks: each lane's asks
+ * (or 1 for a blocked lane without one), the team's unmatched asks, a waiting
+ * orchestrator, and each solo agent waiting.
+ */
 export function needsCount(model) {
   let n = 0;
-  for (const t of model.teams) n += t.asks + (t.orchestrator?.waits ? 1 : 0);
+  for (const t of model.teams) {
+    n += unmatched(t) + (t.orchestrator?.waits ? 1 : 0);
+    for (const l of t.lanes) n += l.asks || (l.waits ? 1 : 0);
+  }
   for (const s of model.spaces) for (const a of s.agents) if (a.waits) n++;
   return n;
 }
@@ -198,12 +211,22 @@ export function nextAfter(list, current) {
   return list[(i + 1) % list.length] ?? list[0];
 }
 
-/** Whether a focused terminal id names this row's address ("t1n" or "dev/t1n" both match "dev/t1n"). */
+/** Whether a focused terminal (machine-qualified: qualifyTerminal) is this row's address. */
 export function sameTerminal(focused, address) {
-  if (!focused || !address) return false;
-  if (focused === address) return true;
-  const a = String(address), f = String(focused);
-  return a.endsWith("/" + f) || f.endsWith("/" + a);
+  return Boolean(focused && address) && String(focused) === String(address);
+}
+
+/**
+ * focused()'s terminal, machine-qualified like terminals() addresses: a bare id
+ * in a remote space ("dev/sp…") becomes "dev/t1n"; a local one stays "t1n".
+ * @param {string|null|undefined} terminal @param {string|null|undefined} space
+ */
+export function qualifyTerminal(terminal, space) {
+  if (!terminal) return null;
+  const t = String(terminal);
+  if (t.includes("/")) return t;
+  const m = machineOf(space);
+  return m ? `${m}/${t}` : t;
 }
 
 /** Every row in the model with the team it belongs to (null for solo agents). */
@@ -249,7 +272,8 @@ export function filterByMachine(model, machine) {
     const lanes = t.lanes.filter(here);
     const lead = here(t.orchestrator);
     if (!lanes.length && !lead) continue;
-    teams.push({ ...t, orchestrator: t.orchestrator, lanes, asks: lanes.reduce((n, l) => n + l.asks, 0), urgent: lanes.some((l) => l.urgent), working: lanes.filter((l) => l.status === "working").length });
+    // The orchestrator only when it runs there: off-machine, the team row opens a local lane.
+    teams.push({ ...t, orchestrator: lead ? t.orchestrator : null, lanes, asks: lanes.reduce((n, l) => n + l.asks, 0), urgent: lanes.some((l) => l.urgent), working: lanes.filter((l) => l.status === "working").length });
   }
   return { teams, spaces: model.spaces.filter((s) => (s.machine ?? null) === machine) };
 }

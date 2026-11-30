@@ -1,5 +1,5 @@
 // The "?" keyboard map, opened as a dialog with props { view: "keys" }:
-// four columns (Anywhere / Issues / Pull request / Chat), the safety
+// four columns (Anywhere / Issues / Pull request / Teams), the safety
 // note and what stays mouse-only, as on the canvas Keyboard map board. Esc closes it (confirm.js pattern).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -8,9 +8,9 @@ import { BARLOW, MONO, tokens, spaced, SANS } from "./ui.js";
 
 const COLS = [
   { title: "Anywhere", tone: "brand", rows: [
-    ["⌥⌘1", "Terminal"], ["⌥⌘2", "Chat"], ["⌥⌘3", "Issues"], ["⌥⌘4", "Goals"],
+    ["⌥⌘1", "Terminal"], ["⌥⌘2", "Teams"], ["⌥⌘3", "Issues"], ["⌥⌘4", "Goals"],
     ["⌘⇧J", "Next agent holding for you"], ["⌘⇧I", "Issue for this agent"], ["⌘esc", "Back from an issue (also from its thread)"],
-    ["⌘[  ⌘]", "Previous / next agent"], ["⌘1 – 9", "Agent 1–9, in the agents list"], ["⌘⇧L", "Switch to main layout"],
+    ["⌘[  ⌘]", "Previous / next agent"], ["⌘1 – 9", "Agent 1–9, in the agents list (the sidebar's order on Teams)"], ["⌘⇧L", "Switch to main layout"],
   ] },
   { title: "Issues", tone: "hold", rows: [
     ["j  k", "Move down / up"], ["h  l", "Board: column left / right"], ["⇧H ⇧L", "Board: move the card a column"], ["↵", "Open issue"],
@@ -24,12 +24,15 @@ const COLS = [
     ["P", "Request proof (⇧P on the PR tab)"], ["M", "Merge (gate + confirm, M again)"], ["⇧M", "Merge + ship"],
     ["O", "Open on GitHub"],
   ] },
-  // lib/chatcomposer.js composerKey (composer focused) and lib/chatview.js chatViewKey (not).
-  { title: "Chat", tone: "brand", rows: [
-    ["↵", "Send (picks a completion when the list is open)"], ["⇧↵", "New line"],
-    ["↑ ↓  ⇥", "Completions: move / pick"], ["esc", "Leave the composer (closes the list first)"],
-    ["↵  I", "Composer not focused: type in it"], ["↵  esc", "Composer not focused: approve / skip a prompt"],
-    ["N", "Composer not focused: new task"],
+  // views/bar.js (⌘K, ⌥ arrows) and lib/sidebarkeys.js (the sidebar's Neovim keys).
+  { title: "Teams", tone: "brand", rows: [
+    ["⌘K", "Into the sidebar, and back to the terminal"], ["⌥↓  ⌥↑", "Next / previous conversation"],
+    ["⌥⇧↓  ⌥⇧↑", "Next / previous one that needs you"],
+    ["j  k  5j", "Sidebar: move (counts use the gutter)"], ["gg  G", "Sidebar: top / bottom"],
+    ["↵  l", "Sidebar: open"], ["o", "Sidebar: peek, keyboard stays"], ["h", "Sidebar: parent / fold"],
+    ["za  zM  zR", "Sidebar: fold one / all / none"], ["]n  ]w", "Sidebar: next needs you / working"],
+    ["/  n", "Sidebar: search / next match"], ["m  2m", "Sidebar: next machine / machine 2"],
+    ["esc  ⌃W l", "Sidebar: back to the terminal"],
   ] },
 ];
 

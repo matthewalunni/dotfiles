@@ -89,9 +89,10 @@ test("finished terminals and plain shells are not agents", () => {
 test("order, needs and counts follow the sidebar top to bottom", () => {
   const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
   assert.deepEqual(agentOrder(m), ["dev/t1n", "dev/t1v", "t6w", "t6z", "t3f", "t9x"]);
-  assert.deepEqual(needsList(m), ["dev/t1v", "t6z", "t3f"]);
+  // q25 (paid-gap) matches no lane row, so it sends you to the team row (the orchestrator).
+  assert.deepEqual(needsList(m), ["dev/t1v", "dev/t1n", "t6z", "t3f"]);
   assert.equal(needsCount(m), 4);
-  assert.equal(nextAfter(needsList(m), "dev/t1v"), "t6z");
+  assert.equal(nextAfter(needsList(m), "dev/t1v"), "dev/t1n");
   assert.equal(nextAfter(needsList(m), "t3f"), "dev/t1v");
   assert.equal(nextAfter(needsList(m), null), "dev/t1v");
   assert.equal(nextAfter([], "x"), null);
@@ -105,8 +106,8 @@ test("addresses, spaces and status read the shapes terminals() and hc give", () 
   assert.equal(statusOf({ status: { state: "working", msg: "x" } }), "working");
   assert.equal(statusOf({ status: "nonsense" }), null);
   assert.equal(msgOf({ status: { state: "done", msg: " hi " } }), "hi");
-  assert.equal(sameTerminal("t1n", "dev/t1n"), true);
   assert.equal(sameTerminal("dev/t1n", "dev/t1n"), true);
+  assert.equal(sameTerminal("t1n", "dev/t1n"), false, "a local t1n is not dev's t1n");
   assert.equal(sameTerminal("t2", "dev/t1n"), false);
 });
 
@@ -141,7 +142,6 @@ test("step walks the sidebar both ways, wrapping, from wherever the focus is", a
   assert.equal(step(list, "t6w", 1), "t3f");
   assert.equal(step(list, "t3f", 1), "dev/t1n");
   assert.equal(step(list, "dev/t1n", -1), "t3f");
-  assert.equal(step(list, "t1n", 1), "t6w"); // a bare id matches its machine-qualified row
   assert.equal(step(list, "elsewhere", 1), "dev/t1n");
   assert.equal(step(list, "elsewhere", -1), "t3f");
   assert.equal(step([], "t6w", 1), null);
@@ -177,4 +177,28 @@ test("keys: the deck binds no ctrl-a chord, so ctrl-a h / j / k / l stay the glo
   assert.equal(keys.global["ctrl-a h"], "pane.go:left");
   assert.equal(keys.global["ctrl-a l"], "pane.go:right");
   for (const scope of Object.values(keys)) assert.ok(!Object.keys(scope).some((k) => k.startsWith("ctrl-w")), "no ctrl-w binding");
+});
+
+test("qualifyTerminal machine-qualifies focused()'s terminal from its space", async () => {
+  const { qualifyTerminal } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  assert.equal(qualifyTerminal("t1n", "dev/sp6c"), "dev/t1n");
+  assert.equal(qualifyTerminal("t1n", "sp6c"), "t1n");
+  assert.equal(qualifyTerminal("dev/t1n", "dev/sp6c"), "dev/t1n");
+  assert.equal(qualifyTerminal(null, "dev/sp6c"), null);
+});
+
+test("needsCount and needsList agree: a blocked lane with no ask counts once, an unmatched ask goes to the team row", async () => {
+  const { needsList, needsCount } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const row = (address, o = {}) => ({ address, asks: 0, urgent: false, waits: false, status: "done", ...o });
+  const model = { teams: [{ orchestrator: row("o"), lanes: [row("a", { waits: true }), row("b", { asks: 2, waits: true })], asks: 3 }], spaces: [] };
+  assert.deepEqual(needsList(model), ["o", "a", "b"]);
+  assert.equal(needsCount(model), 4); // a: 1, b: 2, unmatched: 1
+});
+
+test("filterByMachine drops an orchestrator on another machine, so the team row opens a local lane", async () => {
+  const { filterByMachine } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  const mac = filterByMachine(m, null);
+  assert.equal(mac.teams[0].orchestrator, null);
+  assert.equal(filterByMachine(m, "dev").teams[0].orchestrator.address, "dev/t1n");
 });

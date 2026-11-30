@@ -14,7 +14,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, focused, run, exec, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
-import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY } from "../lib/sidebar.js";
+import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
 import { registerFocus } from "./focus.js";
@@ -26,7 +26,7 @@ const FOLDS = "deck.sidebar.folds";
 const MACHINE = "deck.sidebar.machine";
 // A braille spinner on every working row, stepped while something works.
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-const TICK_MS = 100;
+const TICK_MS = 150;
 // Lines ctrl-d / ctrl-u move by twice (half a page).
 const PAGE = 20;
 // Space/tab selection may move the keyboard: take it back a beat later (peek).
@@ -62,7 +62,9 @@ export default class SidebarView extends View {
     this.query = "";
     this.lastTerminal = null; // the terminal esc gives the keyboard back to
     this.hadFocus = false;
-    this.seenAsk = shared(FOCUS_ASK_KEY) ?? null;
+    // A ⌘K that opened Teams may have been asked a moment before this copy existed: honour it.
+    const ask = shared(FOCUS_ASK_KEY) ?? null;
+    this.seenAsk = typeof ask === "number" && Date.now() - ask < 1500 ? null : ask;
     this.ctrlW = false; // Ctrl-w pressed: the next h / l is a window move
     // The machine the sidebar shows (null: this computer), or undefined for all of them.
     try {
@@ -292,9 +294,10 @@ export default class SidebarView extends View {
     }
   }
 
-  /** Gives the keyboard back to the terminal it came from. */
+  /** Gives the keyboard back to the terminal it came from (else the line under the cursor, else the first conversation). */
   leave() {
-    if (this.lastTerminal) focusTerminal(this.lastTerminal);
+    const target = this.lastTerminal ?? this.lines[this.vim.cursor]?.address ?? this.lines.find((l) => l.address)?.address ?? null;
+    if (target) focusTerminal(target);
   }
 
   // ---------- pieces ----------
@@ -396,7 +399,8 @@ export default class SidebarView extends View {
     const all = this.model();
     const stats = machineStats(all);
     const m = filterByMachine(all, this.machine);
-    const f = focused()?.terminal ?? null;
+    const fo = focused();
+    const f = qualifyTerminal(fo?.terminal, fo?.space);
     if (f) this.lastTerminal = f;
     const here = window()?.platform === "macos" ? "Mac" : "here";
     const q = this.query.trim().toLowerCase();
