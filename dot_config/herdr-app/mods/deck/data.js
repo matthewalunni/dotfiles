@@ -17,7 +17,7 @@ import { parsePidSession, sessionFromHistory, summarizeTranscript, transcriptPat
 import { STAGE_LABEL } from "./lib/stage.js";
 import { pruneClicks } from "./lib/board.js";
 import { RESUME_CLICKS_KEY } from "./lib/views.js";
-import { BOARD_OPS, BOARD_RESULTS, parseOps, pendingOps, pruneDone, planOp, planEdit, resultLine } from "./lib/boardops.js";
+import { BOARD_OPS, BOARD_RESULTS, parseOps, pendingOps, pruneDone, planOp, planEdit, resultLine, boardWriters } from "./lib/boardops.js";
 import { findChatTerminal } from "./lib/chatsource.js";
 import { parseMachines } from "./lib/machines.js";
 import { submitTask, backlogExec, startTask } from "./lib/newtask.js";
@@ -37,7 +37,7 @@ export const TAB_KEY = "deck.issueTab";
 /** Issues view mode: "list" (default) or "board". */
 export const MODE_KEY = "deck.issuesMode";
 export const VIEW_KEY = "deck.view";
-/** Where the issue page was opened from: "board" | "list" | "chat" | "terminal" (esc goes back there). */
+/** Where the issue page was opened from: "board" | "list" | "terminal" (esc goes back there). */
 export const ISSUE_FROM_KEY = "deck.issueFrom";
 /** Shared list of other machines: {name, online, agents}[] from `hc machine ls --json`. */
 export const MACHINES_KEY = "deck.machines";
@@ -1202,7 +1202,7 @@ async function boardOpsCycle() {
       setShared(OPS_DONE_KEY, { ...done });
       let res;
       try {
-        res = await applyBoardOp(op, findChatTerminal(terminals()));
+        res = await applyBoardOp(op, boardWriters(terminals(), findChatTerminal(terminals())));
       } catch (e) {
         res = { ok: false, message: String(e?.message ?? e ?? "failed") };
       }
@@ -1232,7 +1232,7 @@ export function editCard(issue, fields, by = "you") {
 
 /**
  * One request, through the same actions as the deck's own buttons.
- * @param {import("./lib/boardops.js").BoardOp} op @param {string|null} chat the chat agent's terminal address
+ * @param {import("./lib/boardops.js").BoardOp} op @param {string[]} chat the terminals allowed to change the board (boardWriters)
  * @returns {Promise<{ok: boolean, message: string}>}
  */
 async function applyBoardOp(op, chat) {

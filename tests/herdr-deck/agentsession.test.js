@@ -228,7 +228,7 @@ test("herdr-board resume: parsed, only from the chat agent, only for an ended ca
   assert.equal(op.op, "resume");
   const card = { key: "k", id: "CH-3", observed: false, agent: { id: A, cwd: "/s" } };
   assert.deepEqual(planOp(op, [card], "t9"), { issue: card });
-  assert.match(planOp(op, [card], "t1").error, /only the deck chat agent/);
+  assert.match(planOp(op, [card], "t1").error, /only an orchestrator/);
   assert.match(planOp(op, [{ ...card, observed: true }], "t9").error, /still running/);
   assert.match(planOp(op, [{ ...card, agent: null }], "t9").error, /no Claude session/);
   assert.match(planOp(op, [{ ...card, kind: "backlog" }], "t9").error, /backlog card/);

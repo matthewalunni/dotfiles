@@ -5,12 +5,13 @@
 // chip, ⌘⇧J and ⌘⇧I open the issue page (views/issuepage.js).
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { shared, setShared, theme, nextCommand, notify, run, agents } from "herdr";
+import { shared, setShared, theme, nextCommand, notify, run, agents, focused } from "herdr";
 import { REVIEW_SORT_KEY } from "../lib/review.js";
 import { deckTokens } from "../lib/tokens.js";
 import { currentStore, VIEW_KEY, ISSUE_FROM_KEY } from "../data.js";
 import { nextHolding } from "../lib/board.js";
-import { navChild, agentNumber } from "../lib/views.js";
+import { navChild, agentNumber, shownChild } from "../lib/views.js";
+import { chatCommand, step, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { keyChip } from "./ui.js";
 import { openKeys } from "./keys.js";
 import { openNewTask } from "./newtask.js";
@@ -22,7 +23,7 @@ const SANS = "SF Pro Text";
 const MONO = "JetBrains Mono";
 const NAV = [
   { label: "Terminal", key: "⌥⌘1", child: "deck-terminal" },
-  { label: "Chat", key: "⌥⌘2", child: "deck-chat" },
+  { label: "Teams", key: "⌥⌘2", child: "deck-teams" },
   { label: "Issues", key: "⌥⌘3", child: "deck-issues" },
   { label: "Goals", key: "⌥⌘4", child: "deck-goals" },
 ];
@@ -41,7 +42,7 @@ function focusedIssue(issues) {
   return t ? issues.find((i) => i.terminal === t && i.observed !== false) ?? null : null;
 }
 
-const GO = { chat: "deck-chat", issues: "deck-issues", terminal: "deck-terminal", goals: "deck-goals" };
+const GO = { teams: "deck-teams", issues: "deck-issues", terminal: "deck-terminal", goals: "deck-goals" };
 
 /**
  * One keys.json command: "go:<view>", "agent:<n>" (⌘1–9: agent n, in the
@@ -52,10 +53,18 @@ const GO = { chat: "deck-chat", issues: "deck-issues", terminal: "deck-terminal"
  */
 export function runCommand(c) {
   const cmd = String(c ?? "").trim();
-  const go = /^go:(chat|issues|terminal|goals)$/.exec(cmd);
+  const go = /^go:(teams|issues|terminal|goals)$/.exec(cmd);
   if (go) return goTo(GO[go[1]]);
   const n = agentNumber(cmd);
   if (n) return showAgent(n);
+  const chat = chatCommand(cmd);
+  if (chat) return stepChat(chat);
+  // ⌘K: in and out of the Teams sidebar's Neovim keys (showing Teams first). The sidebar
+  // takes the keyboard, or gives it back, on its next tick (mods have no setTimeout to wait for its draw).
+  if (cmd === "sidebar") {
+    if (shownChild(shared("layout"), shared(VIEW_KEY)) !== GO.teams) goTo(GO.teams, { agent: false });
+    return void setShared(FOCUS_ASK_KEY, Date.now());
+  }
   if (cmd === "new-task") return void openNewTask();
   if (cmd === "review-sort") return void setShared(REVIEW_SORT_KEY, shared(REVIEW_SORT_KEY) !== true);
   // ⌘Esc: back out of the issue page (even from its terminal, where Esc is the agent's).
@@ -88,8 +97,24 @@ function showAgent(n) {
   // Fewer than n agents: stay put. (A failed run() doesn't throw; Herdr only toasts.)
   if ((agents() ?? []).length < n) return void notify({ title: `No agent ${n}`, level: "info" });
   // Not goTo's own agent focus: it would put back the agent focused before.
-  goTo(GO.terminal, { agent: false });
+  // On Teams, stay there: its sidebar set the order agent.select counts in.
+  if (shownChild(shared("layout"), shared(VIEW_KEY)) !== GO.teams) goTo(GO.terminal, { agent: false });
   run("agent.select", { index: n });
+}
+
+/**
+ * ⌥↑/⌥↓: the previous / next conversation in the Teams sidebar (outside Teams,
+ * the previous / next agent). ⌥⇧↑/⌥⇧↓: the previous / next one that needs you.
+ * @param {{ dir: 1|-1, needs: boolean }} c
+ */
+function stepChat({ dir, needs }) {
+  const onTeams = shownChild(shared("layout"), shared(VIEW_KEY)) === GO.teams;
+  if (!needs && !onTeams) return void run(dir > 0 ? "agent.next" : "agent.prev");
+  const nav = /** @type {any} */ (shared(NAV_KEY)) ?? {};
+  const fo = focused();
+  const target = step(needs ? nav.needs ?? [] : nav.rows ?? [], qualifyTerminal(fo?.terminal, fo?.space), dir);
+  if (!target) return void notify({ title: needs ? "Nothing needs you" : "No conversations", level: "info" });
+  run("agent.focus", { terminal: target });
 }
 
 /** Opens `issue`'s page; j / k there use the default order (none handed over). */
@@ -164,7 +189,7 @@ export default class BarView extends View {
   render(cx) {
     drew(this);
     const k = deckTokens(theme());
-    // A stale or unknown view (e.g. "deck-work" from v1) counts as Chat.
+    // A stale or unknown view (e.g. "deck-chat", which Teams replaced) counts as Teams.
     // The issue page underlines Issues (lib/views.js navChild).
     const active = navChild(shared(VIEW_KEY));
     const issues = currentStore().issues;

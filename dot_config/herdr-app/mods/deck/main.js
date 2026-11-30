@@ -5,10 +5,9 @@ import { View, div } from "gpui-kit";
 import { props, theme } from "herdr";
 import { deckTokens } from "./lib/tokens.js";
 import { startCollector, stopCollector } from "./data.js";
-import { startChat, stopChat } from "./chat.js";
 import { SANS } from "./views/ui.js";
 import Bar from "./views/bar.js";
-import Chat from "./views/chat.js";
+import Sidebar from "./views/sidebar.js";
 import Issues from "./views/issues.js";
 import Confirm from "./views/confirm.js";
 import StartConfirm from "./views/startconfirm.js";
@@ -22,7 +21,7 @@ import IssuePage, { ThreadView, GoneView, IssueHints } from "./views/issuepage.j
 import Goals from "./views/goals.js";
 
 const VIEWS = {
-  bar: Bar, chat: Chat, issues: Issues, goals: Goals, confirm: Confirm, startconfirm: StartConfirm, remove: Remove, newtask: NewTask, review: Review,
+  bar: Bar, sidebar: Sidebar, issues: Issues, goals: Goals, confirm: Confirm, startconfirm: StartConfirm, remove: Remove, newtask: NewTask, review: Review,
   machines: Machines, termhints: TermHints, keys: Keys,
   issue: IssuePage, thread: ThreadView, issuegone: GoneView, issuehints: IssueHints,
 };
@@ -30,18 +29,14 @@ const VIEWS = {
 export default class Deck extends View {
   init(p, cx) {
     const view = (props() ?? {}).view;
-    // The bar's copy runs the collector and the chat source (one per app; see data.js, chat.js).
-    if (view === "bar") {
-      this.guard = startCollector(cx);
-      this.chatGuard = startChat(cx);
-    }
+    // The bar's copy runs the collector (one per app; see data.js).
+    if (view === "bar") this.guard = startCollector(cx);
     const Cls = VIEWS[view];
     this.inner = Cls ? cx.new(Cls, p) : null;
   }
 
   async close() {
     stopCollector(this.guard);
-    stopChat(this.chatGuard);
   }
 
   render(cx) {

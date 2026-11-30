@@ -8,11 +8,13 @@ test("shownChild: only in a deck layout", () => {
   assert.equal(shownChild("deck", "deck-issues"), "deck-issues");
   assert.equal(shownChild("deck", "deck-terminal"), "deck-terminal");
 });
-test("shownChild: a stale or missing view counts as Chat", () => {
-  assert.equal(shownChild("deck", "deck-work"), "deck-chat");
-  assert.equal(shownChild("deck", undefined), "deck-chat");
+test("shownChild: a stale, retired or missing view counts as Teams (which replaced Chat)", () => {
+  assert.equal(shownChild("deck", "deck-work"), "deck-teams");
+  assert.equal(shownChild("deck", "deck-chat"), "deck-teams");
+  assert.equal(shownChild("deck", undefined), "deck-teams");
+  assert.equal(shownChild("deck", "deck-teams"), "deck-teams");
 });
-const C = "deck-chat";
+const C = "deck-goals";
 test("takesFocus: on the first draw and on each return, not while it stays", () => {
   assert.equal(takesFocus({ shown: null, ask: null }, C, null, C, 0), true);
   assert.equal(takesFocus({ shown: C, ask: null }, C, null, C, 0), false);
@@ -39,14 +41,10 @@ test("navChild: the issue page underlines Issues", () => {
   assert.equal(navChild("deck-issue"), "deck-issues");
   assert.equal(navChild("deck-issues"), "deck-issues");
   assert.equal(navChild("deck-terminal"), "deck-terminal");
-  assert.equal(navChild("deck-work"), "deck-chat");
-  assert.equal(navChild(undefined), "deck-chat");
-});
-
-test("the Chat view is a Deck view and a nav item", () => {
-  assert.equal(shownChild("deck", "deck-chat"), "deck-chat");
-  assert.equal(navChild("deck-chat"), "deck-chat");
-  assert.equal(takesFocus({ shown: "deck-issues", ask: null }, "deck-chat", null, "deck-chat", 0), true);
+  assert.equal(navChild("deck-teams"), "deck-teams");
+  assert.equal(navChild("deck-work"), "deck-teams");
+  assert.equal(navChild("deck-chat"), "deck-teams");
+  assert.equal(navChild(undefined), "deck-teams");
 });
 
 test("drawSig changes with the selection, view and store events, not otherwise", async () => {
