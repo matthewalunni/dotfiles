@@ -1,0 +1,171 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineOf, spaceIdOf, statusOf, msgOf, isAgent,
+} from "../../dot_config/herdr-app/mods/deck/lib/sidebar.js";
+
+const term = (address, space, where, extra = {}, labels = {}) => ({
+  address, state: "live", status: "status" in extra ? extra.status : "done", report: { msg: extra.msg ?? "" }, title: extra.title ?? where,
+  program: { agent: extra.agent ?? true }, labels: { "herdr.space": space, where, ...labels },
+});
+
+const SPACES = [
+  { id: "dev/spRace", name: "First Dollar Race", machine: "dev" },
+  { id: "spMac", name: "First Dollar Race · Mac", machine: null },
+  { id: "spChains", name: "chains", machine: null },
+  { id: "spEmpty", name: "scratch", machine: null },
+];
+const TEAM = { "deck.team": "first-dollar-race" };
+const TERMS = [
+  term("dev/t1n", "spRace", "First Dollar Race / Orchestrator", { msg: "you post to HN" }, { ...TEAM, "deck.role": "orchestrator", "deck.asks": "race queue" }),
+  term("dev/t1v", "spRace", "First Dollar Race / Templates", {}, { ...TEAM, "deck.role": "lane", "deck.lane": "templates" }),
+  term("dev/t2g", "spRace", "First Dollar Race / Feed", { agent: false, status: null }),
+  term("t6w", "spMac", "First Dollar Race · Mac / Readflow", { status: "working" }, { ...TEAM, "deck.role": "lane" }),
+  term("t6z", "spMac", "First Dollar Race · Mac / vimos", {}, { ...TEAM, "deck.role": "lane", "deck.lane": "vimos" }),
+  term("t3f", "spChains", "chains / 1", { title: "Train tab redesign", msg: "awaiting your OK" }),
+  term("t9x", "spChains", "chains / 2", { status: "working", title: "Map labels" }),
+];
+const QUEUE = `q12  URGENT templates  [blocker/account]  ~5.0min  open
+    [browser handoff] Connect a Gumroad payout method
+    why: q5-q7 listings are approved
+
+q47  vimos  [blocker/account]  ~7.0min  open
+    ONE SITTING
+q25  paid-gap  [approval/other]  ~1min  open
+
+decide with: race decide <id> approve|reject|edit`;
+
+test("parseQueue reads each ask's id, lane, urgency and minutes and skips its detail lines", () => {
+  assert.deepEqual(parseQueue(QUEUE), [
+    { id: "q12", lane: "templates", urgent: true, minutes: 5 },
+    { id: "q47", lane: "vimos", urgent: false, minutes: 7 },
+    { id: "q25", lane: "paid-gap", urgent: false, minutes: 1 },
+  ]);
+  assert.deepEqual(parseQueue(""), []);
+  assert.deepEqual(parseQueue("no asks"), []);
+});
+
+test("a team gathers its orchestrator and lanes across machines and takes the orchestrator's space name", () => {
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  assert.equal(m.teams.length, 1);
+  const t = m.teams[0];
+  assert.equal(t.name, "First Dollar Race");
+  assert.equal(t.orchestrator.address, "dev/t1n");
+  assert.equal(t.orchestrator.msg, "you post to HN");
+  assert.equal(t.askCmd, "race queue");
+  assert.deepEqual(t.lanes.map((l) => [l.name, l.machine, l.asks]), [["templates", "dev", 1], ["Readflow", null, 0], ["vimos", null, 1]]);
+  assert.equal(t.asks, 3);
+  assert.equal(t.urgent, true);
+  assert.equal(t.minutes, 13);
+  assert.equal(t.working, 1);
+});
+
+test("team spaces drop out of the space list; solo spaces keep their agents, empty ones stay", () => {
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS });
+  assert.deepEqual(m.spaces.map((s) => [s.name, s.agents.map((a) => a.name)]), [["chains", ["Train tab redesign", "Map labels"]], ["scratch", []]]);
+  const [done, working] = m.spaces[0].agents;
+  assert.equal(done.waits, true);
+  assert.equal(working.waits, false);
+});
+
+test("a space with a solo agent beside team terminals still shows, with only the solo one", () => {
+  const extra = [...TERMS, term("t99", "spMac", "First Dollar Race · Mac / scratch", { title: "Side quest" })];
+  const m = buildSidebar({ spaces: SPACES, terminals: extra });
+  assert.deepEqual(m.spaces.find((s) => s.id === "spMac").agents.map((a) => a.address), ["t99"]);
+});
+
+test("a team with no orchestrator yet is named from its slug", () => {
+  const m = buildSidebar({ spaces: [], terminals: [term("t1", "s", "x / y", {}, { "deck.team": "night-shift", "deck.role": "lane" })] });
+  assert.equal(m.teams[0].name, "Night shift");
+  assert.equal(m.teams[0].orchestrator, null);
+});
+
+test("finished terminals and plain shells are not agents", () => {
+  assert.equal(isAgent({ state: "finished", status: "done", program: { agent: true } }), false);
+  assert.equal(isAgent({ state: "live", status: null, program: { agent: false } }), false);
+  assert.equal(isAgent({ state: "live", status: "idle", program: {} }), true);
+});
+
+test("order, needs and counts follow the sidebar top to bottom", () => {
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  assert.deepEqual(agentOrder(m), ["dev/t1n", "dev/t1v", "t6w", "t6z", "t3f", "t9x"]);
+  assert.deepEqual(needsList(m), ["dev/t1v", "t6z", "t3f"]);
+  assert.equal(needsCount(m), 4);
+  assert.equal(nextAfter(needsList(m), "dev/t1v"), "t6z");
+  assert.equal(nextAfter(needsList(m), "t3f"), "dev/t1v");
+  assert.equal(nextAfter(needsList(m), null), "dev/t1v");
+  assert.equal(nextAfter([], "x"), null);
+});
+
+test("addresses, spaces and status read the shapes terminals() and hc give", () => {
+  assert.equal(machineOf("dev/t1n"), "dev");
+  assert.equal(machineOf("t3f"), null);
+  assert.equal(spaceIdOf({ address: "dev/t1n", labels: { "herdr.space": "sp1" } }), "dev/sp1");
+  assert.equal(spaceIdOf({ address: "t3f", labels: { "herdr.space": "sp1" } }), "sp1");
+  assert.equal(statusOf({ status: { state: "working", msg: "x" } }), "working");
+  assert.equal(statusOf({ status: "nonsense" }), null);
+  assert.equal(msgOf({ status: { state: "done", msg: " hi " } }), "hi");
+  assert.equal(sameTerminal("t1n", "dev/t1n"), true);
+  assert.equal(sameTerminal("dev/t1n", "dev/t1n"), true);
+  assert.equal(sameTerminal("t2", "dev/t1n"), false);
+});
+
+test("machineStats counts each machine's agents, working and what needs you", async () => {
+  const { machineStats } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  const s = machineStats(m);
+  assert.deepEqual(s.get("dev"), { agents: 2, working: 0, needs: 1 });
+  assert.deepEqual(s.get(null), { agents: 4, working: 2, needs: 2 });
+});
+
+test("filterByMachine keeps a team's lanes on that machine, recounts its asks, and only that machine's spaces", async () => {
+  const { filterByMachine } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  assert.equal(filterByMachine(m, undefined), m);
+  const dev = filterByMachine(m, "dev");
+  assert.deepEqual(dev.teams[0].lanes.map((l) => l.name), ["templates"]);
+  assert.equal(dev.teams[0].asks, 1);
+  assert.deepEqual(dev.spaces, []);
+  const mac = filterByMachine(m, null);
+  assert.deepEqual(mac.teams[0].lanes.map((l) => l.name), ["Readflow", "vimos"]);
+  assert.equal(mac.teams[0].asks, 1);
+  assert.equal(mac.teams[0].working, 1);
+  assert.deepEqual(mac.spaces.map((s) => s.name), ["chains", "scratch"]);
+  const none = filterByMachine({ teams: [{ ...m.teams[0], orchestrator: null, lanes: [] }], spaces: [] }, "dev");
+  assert.deepEqual(none.teams, []);
+});
+
+test("step walks the sidebar both ways, wrapping, from wherever the focus is", async () => {
+  const { step } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const list = ["dev/t1n", "t6w", "t3f"];
+  assert.equal(step(list, "t6w", 1), "t3f");
+  assert.equal(step(list, "t3f", 1), "dev/t1n");
+  assert.equal(step(list, "dev/t1n", -1), "t3f");
+  assert.equal(step(list, "t1n", 1), "t6w"); // a bare id matches its machine-qualified row
+  assert.equal(step(list, "elsewhere", 1), "dev/t1n");
+  assert.equal(step(list, "elsewhere", -1), "t3f");
+  assert.equal(step([], "t6w", 1), null);
+});
+
+test("chatCommand reads the conversation keys", async () => {
+  const { chatCommand } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  assert.deepEqual(chatCommand("chat:next"), { dir: 1, needs: false });
+  assert.deepEqual(chatCommand("chat:prev-needs"), { dir: -1, needs: true });
+  assert.equal(chatCommand("agent:3"), null);
+});
+
+test("keys: ⌥↑/⌥↓ walk conversations and ⌥⇧↑/⌥⇧↓ walk what needs you, on the deck layout", async () => {
+  const fs = await import("node:fs");
+  const keys = JSON.parse(fs.readFileSync(new URL("../../dot_config/herdr-app/keys.json", import.meta.url), "utf8"));
+  const d = keys["layout:deck"];
+  assert.equal(d["alt-down"], "deck.chat:next");
+  assert.equal(d["alt-up"], "deck.chat:prev");
+  assert.equal(d["alt-shift-down"], "deck.chat:next-needs");
+  assert.equal(d["alt-shift-up"], "deck.chat:prev-needs");
+});
+
+test("keys: ⌘K gives the Teams sidebar the keyboard", async () => {
+  const fs = await import("node:fs");
+  const keys = JSON.parse(fs.readFileSync(new URL("../../dot_config/herdr-app/keys.json", import.meta.url), "utf8"));
+  assert.equal(keys["layout:deck"]["cmd-k"], "deck.sidebar");
+});

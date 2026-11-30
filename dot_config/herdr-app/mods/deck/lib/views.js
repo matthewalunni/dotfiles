@@ -1,17 +1,17 @@
 // Which Deck stack child is on screen, and when a view has just come into
 // sight (so it takes the keyboard). Pure; no herdr imports.
 
-const CHILDREN = ["deck-chat", "deck-issues", "deck-issue", "deck-terminal", "deck-goals"];
+const CHILDREN = ["deck-teams", "deck-issues", "deck-issue", "deck-terminal", "deck-goals"];
 
 /**
  * The child the deck-main stack shows, or null outside a Deck layout.
- * A stale or unknown view (e.g. "deck-work" from v1) counts as Chat.
+ * A stale or unknown view (e.g. "deck-work" from v1, or "deck-chat", which Teams replaced) counts as Teams.
  * @param {unknown} layout shared("layout") @param {unknown} view shared(VIEW_KEY)
  * @returns {string|null}
  */
 export function shownChild(layout, view) {
   if (!String(layout ?? "").startsWith("deck")) return null;
-  return CHILDREN.includes(/** @type {string} */ (view)) ? /** @type {string} */ (view) : "deck-chat";
+  return CHILDREN.includes(/** @type {string} */ (view)) ? /** @type {string} */ (view) : "deck-teams";
 }
 
 /** How long a show request (showView) may wait for the view's next draw. */
@@ -35,16 +35,16 @@ export function takesFocus(last, now, ask, child, ms) {
   return Boolean(ask && ask !== last.ask && ask.child === child && ms - ask.at < ASK_MS);
 }
 
-const NAV = ["deck-chat", "deck-issues", "deck-terminal", "deck-goals"];
+const NAV = ["deck-teams", "deck-issues", "deck-terminal", "deck-goals"];
 
 /**
  * The bar nav item to underline for a VIEW_KEY: the issue page is Issues; a
- * stale or unknown view is Chat.
+ * stale or unknown view is Teams.
  * @param {unknown} view @returns {string}
  */
 export function navChild(view) {
   if (view === "deck-issue") return "deck-issues";
-  return NAV.includes(/** @type {string} */ (view)) ? /** @type {string} */ (view) : "deck-chat";
+  return NAV.includes(/** @type {string} */ (view)) ? /** @type {string} */ (view) : "deck-teams";
 }
 
 // Resume clicks still running, card key -> click time (views/resume.js); shared so every view redraws when one starts or ends.

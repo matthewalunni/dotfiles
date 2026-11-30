@@ -9,9 +9,9 @@ import { CHAT_ATTACH } from "../../dot_config/herdr-app/mods/deck/lib/chatview.j
 
 const readme = fs.readFileSync(new URL("../../README.md", import.meta.url), "utf8");
 
-test("README: the first-run trust step names the real way to answer it", () => {
-  assert.ok(readme.includes("Open terminal"));
-  assert.ok(readme.includes(CHAT_ATTACH));
+test("README: documents the sidebar's team labels and no longer the Chat view", () => {
+  for (const s of ["deck.team", "deck.role", "deck.lane", "deck.asks", "hc label"]) assert.ok(readme.includes(s), s);
+  assert.ok(!readme.includes(CHAT_ATTACH));
   assert.ok(!readme.includes("in the chat pane"));
 });
 

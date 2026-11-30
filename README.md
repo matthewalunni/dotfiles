@@ -362,34 +362,44 @@ config pointed at that agent's leased device, and starts the coding agent in it.
 ## Herdr Deck
 
 The deck lives in `dot_config/herdr-app/mods/deck`. Its views open at ⌥⌘1
-(Terminal), ⌥⌘2 (Chat), ⌥⌘3 (Issues) and ⌥⌘4 (Goals).
+(Terminal), ⌥⌘2 (Teams), ⌥⌘3 (Issues) and ⌥⌘4 (Goals). Teams replaced the Chat
+view; its `deck-chat` agent is retired, and you talk to agents in their own
+terminals.
 
-### Chat
+### Teams
 
-The Chat view is one continuous conversation with a Claude Code session (an
-`hc` terminal named `deck-chat`) that steers the other agents. The Terminal
-view's sidebar (spaces, machines, live agents) sits on the left, and GitHub and
-Deck cards appear inline. The agent starts
-when the view is shown; if that fails, a Start button appears. It follows your
-normal Claude permission behavior.
+The Teams view is the active terminal with a sidebar laid out like Slack's
+beside it. The Terminal view keeps its own sidebar (spaces, machines, agents).
+Clicking a Teams row puts that terminal on screen.
 
-- `/compact` and `/clear` are plain messages typed in the composer. The thread
-  stays on screen and gets a divider; `/clear` also makes the agent forget.
-- Every block shown is archived to `~/.local/state/herdr-deck/chat/YYYY-MM.jsonl`.
-  Every deleted or discarded issue is logged to
-  `~/.local/state/herdr-deck/closed.jsonl`. Both files live outside this repo
-  and are never part of it.
-- Two skills in `dot_claude/skills/`: `orchestrator` (how the chat agent drives
-  the board, which is the source of truth) and `herdr-history` (optional: where
-  the two logs are and how to search them).
-- On the first run, Claude asks you to trust its directory. The chat agent runs
-  without a pane, so the Chat view shows a note with an Open terminal button
-  that peeks its terminal; answer there (or run `hc attach deck-chat` in any
-  terminal, ctrl+\ detaches). The deck never answers it, and the composer
-  sends nothing while that note or a permission card is showing.
-- The chat agent starts with a short system prompt that names it and points it
-  at the `orchestrator` skill. The view keeps the last 500 blocks; the archive
-  keeps all of them.
+- **Needs you** jumps to the next thing waiting on you: the most urgent team
+  ask first, then solo agents that are blocked or finished. **Working** walks
+  the agents that are working.
+- **Teams** come first. A team is an orchestrator plus the lanes it runs, and it
+  can span spaces and machines. Its row (`# <slug>`, with a red badge for open
+  asks) opens the orchestrator. The lanes are folded under it.
+- **Spaces** follow, one section each, holding the agents you drive yourself.
+  They're listed like direct messages, with a status dot and a badge when one
+  is blocked or finished.
+- Keys, like Slack's: ⌥↓ / ⌥↑ go to the next / previous conversation in the
+  sidebar (folded lanes are skipped), and ⌥⇧↓ / ⌥⇧↑ to the next / previous one
+  that needs you. While Teams is shown, ⌘1–9, ⌘] and ⌘[ also follow its order
+  and stay on Teams.
+- The machine chips under the title (All, Mac, dev…) show each machine's
+  agents, a spinner while one works, and what needs you there. Click one to
+  show only that machine; click it again for all.
+
+A terminal joins a team by label. Set them when launching, or on a running
+terminal without a restart:
+
+```
+hc label dev/t1n deck.team=first-dollar-race deck.role=orchestrator deck.asks="race queue"
+hc label t6w deck.team=first-dollar-race deck.role=lane deck.lane=readflow
+```
+
+`deck.asks` is a shell command run on the orchestrator's machine every 30 s.
+It prints the team's ask queue in `race queue` form, which sets the badge
+counts. Terminals without `deck.team` are solo.
 
 ---
 

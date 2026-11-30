@@ -1,0 +1,278 @@
+// The Slack-style sidebar's model: terminals grouped into teams (an
+// orchestrator plus its lanes, across spaces and machines) and solo spaces
+// (agents you drive yourself). Pure; no herdr imports.
+//
+// A terminal joins a team by label, set by whoever launched it (race launch)
+// or by hand with `hc label <t> deck.team=<slug> deck.role=orchestrator|lane`:
+//   deck.team   the team's slug, e.g. "first-dollar-race"
+//   deck.role   "orchestrator" (the team row opens it) or "lane"
+//   deck.lane   the lane's short name (else its tab's name)
+//   deck.asks   on the orchestrator: a shell command printing the team's ask
+//               queue in `race queue` form, run on the orchestrator's machine
+// Terminals without deck.team are solo.
+
+export const TEAM = "deck.team";
+export const ROLE = "deck.role";
+export const LANE = "deck.lane";
+export const ASKS = "deck.asks";
+
+const STATUSES = new Set(["working", "blocked", "done", "idle"]);
+
+/** The machine in a terminal address ("dev/t1n" -> "dev"), null for this computer. */
+export function machineOf(address) {
+  const s = String(address ?? "");
+  const i = s.indexOf("/");
+  return i > 0 ? s.slice(0, i) : null;
+}
+
+/** The status word, wherever this copy of terminals() put it. */
+export function statusOf(t) {
+  const raw = typeof t?.status === "string" ? t.status : t?.status?.state ?? t?.report?.state ?? null;
+  return STATUSES.has(raw) ? raw : null;
+}
+
+/** The agent's own one-line report, or "". */
+export function msgOf(t) {
+  const m = t?.report?.msg ?? (typeof t?.status === "object" ? t?.status?.msg : null);
+  return typeof m === "string" ? m.trim() : "";
+}
+
+/** A live terminal running an agent (one that reports a status). */
+export function isAgent(t) {
+  if (!t || (t.state && t.state !== "live")) return false;
+  return Boolean(t.program?.agent) || statusOf(t) != null;
+}
+
+/** The spaces() id a terminal sits in: its herdr.space label, machine-qualified for a remote one. */
+export function spaceIdOf(t) {
+  const label = t?.labels?.["herdr.space"];
+  if (!label) return null;
+  const m = machineOf(t.address);
+  return m && !String(label).startsWith(m + "/") ? `${m}/${label}` : String(label);
+}
+
+/** The tab id a terminal sits in (herdr.tab), machine-qualified for a remote one, like spaceIdOf. */
+export function tabIdOf(t) {
+  const label = t?.labels?.["herdr.tab"];
+  if (!label) return null;
+  const m = machineOf(t.address);
+  return m && !String(label).startsWith(m + "/") ? `${m}/${label}` : String(label);
+}
+
+/** "Tab" of a `where` label ("Space / Tab"), or "". */
+function tabOf(t) {
+  const w = String(t?.labels?.where ?? "");
+  const i = w.lastIndexOf(" / ");
+  return i >= 0 ? w.slice(i + 3) : "";
+}
+
+/** A readable name for a slug: "first-dollar-race" -> "First dollar race". */
+export function titleOf(slug) {
+  const s = String(slug ?? "").replace(/[-_]+/g, " ").trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : "Team";
+}
+
+/**
+ * `race queue` text -> its asks. A line opening an ask reads
+ * "q12  URGENT templates  [blocker/account]  ~5.0min  open"; continuation lines are indented.
+ * @param {string} text @returns {{ id: string, lane: string, urgent: boolean, minutes: number|null }[]}
+ */
+export function parseQueue(text) {
+  const out = [];
+  for (const line of String(text ?? "").split("\n")) {
+    const m = /^(q\d+)\s+(URGENT\s+)?(\S+)\s+\[[^\]]*\](?:\s+~([\d.]+)\s*min)?/.exec(line);
+    if (m) out.push({ id: m[1], lane: m[3], urgent: Boolean(m[2]), minutes: m[4] != null ? Number(m[4]) : null });
+  }
+  return out;
+}
+
+/** Same lane name, loosely ("Paid gap" and "paid-gap" match). */
+const laneKey = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * @typedef {{ address: string, name: string, status: string|null, msg: string, machine: string|null, asks: number, urgent: boolean, waits: boolean }} Row
+ * @typedef {{ slug: string, name: string, orchestrator: Row|null, lanes: Row[], asks: number, urgent: boolean, minutes: number, working: number, askCmd: string|null }} Team
+ * @typedef {{ id: string, name: string, machine: string|null, agents: Row[] }} Space
+ */
+
+/**
+ * The sidebar: teams first (in the order their first terminal appears), then
+ * every space that holds a solo agent or no team terminal at all, in spaces() order.
+ * @param {{ spaces: any[], terminals: any[], asks?: Record<string, ReturnType<typeof parseQueue>> }} input
+ * @returns {{ teams: Team[], spaces: Space[] }}
+ */
+export function buildSidebar({ spaces, terminals, asks = {} }) {
+  const sp = Array.isArray(spaces) ? spaces : [];
+  const ts = (Array.isArray(terminals) ? terminals : []).filter(isAgent);
+  const spaceName = new Map(sp.map((s) => [s.id, s.name]));
+  const teams = new Map();
+  const teamSpaces = new Set();
+  const solo = new Map();
+
+  for (const t of ts) {
+    const slug = t.labels?.[TEAM];
+    const status = statusOf(t);
+    const base = { address: t.address, status, msg: msgOf(t), machine: machineOf(t.address), space: spaceIdOf(t), tab: tabIdOf(t), asks: 0, urgent: false };
+    if (slug) {
+      if (!teams.has(slug)) teams.set(slug, { slug, name: titleOf(slug), orchestrator: null, lanes: [], asks: 0, urgent: false, minutes: 0, working: 0, askCmd: null });
+      const team = teams.get(slug);
+      const sid = spaceIdOf(t);
+      if (sid) teamSpaces.add(sid);
+      if (t.labels?.[ROLE] === "orchestrator" && !team.orchestrator) {
+        team.orchestrator = { ...base, name: "orchestrator", waits: status === "blocked" };
+        team.askCmd = t.labels?.[ASKS] || null;
+        const sname = sid ? spaceName.get(sid) : null;
+        if (sname) team.name = String(sname).replace(/\s*·.*$/, "");
+      } else {
+        const name = t.labels?.[LANE] || tabOf(t) || t.title || t.address;
+        team.lanes.push({ ...base, name, waits: status === "blocked" });
+        if (status === "working") team.working++;
+      }
+    } else {
+      const sid = spaceIdOf(t);
+      if (!sid) continue;
+      if (!solo.has(sid)) solo.set(sid, []);
+      solo.get(sid).push({ ...base, name: t.title || tabOf(t) || t.address, waits: status === "blocked" || status === "done" });
+    }
+  }
+
+  for (const team of teams.values()) {
+    const q = asks[team.slug] ?? [];
+    team.asks = q.length;
+    team.urgent = q.some((a) => a.urgent);
+    team.minutes = q.reduce((n, a) => n + (a.minutes ?? 0), 0);
+    for (const lane of team.lanes) {
+      const mine = q.filter((a) => laneKey(a.lane) === laneKey(lane.name));
+      lane.asks = mine.length;
+      lane.urgent = mine.some((a) => a.urgent);
+      if (lane.asks) lane.waits = true;
+    }
+  }
+
+  const spacesOut = [];
+  for (const s of sp) {
+    const agents = solo.get(s.id) ?? [];
+    if (!agents.length && teamSpaces.has(s.id)) continue;
+    spacesOut.push({ id: s.id, name: s.name, machine: s.machine ?? null, agents });
+  }
+  return { teams: [...teams.values()], spaces: spacesOut };
+}
+
+/** Every terminal the sidebar lists, top to bottom (agent.next walks this order). */
+export function agentOrder(model) {
+  const out = [];
+  for (const t of model.teams) {
+    if (t.orchestrator) out.push(t.orchestrator.address);
+    for (const l of t.lanes) out.push(l.address);
+  }
+  for (const s of model.spaces) for (const a of s.agents) out.push(a.address);
+  return out;
+}
+
+/**
+ * What needs you, most urgent first: lanes with an urgent ask, then lanes with
+ * any ask, then blocked or finished solo agents. Addresses.
+ */
+export function needsList(model) {
+  const urgent = [], asked = [], solo = [];
+  for (const t of model.teams) {
+    if (t.orchestrator?.waits) urgent.push(t.orchestrator.address);
+    for (const l of t.lanes) (l.urgent ? urgent : l.waits ? asked : []).push(l.address);
+  }
+  for (const s of model.spaces) for (const a of s.agents) if (a.waits) solo.push(a.address);
+  return [...urgent, ...asked, ...solo];
+}
+
+/** How many things need you: every team ask, plus each solo agent waiting. */
+export function needsCount(model) {
+  let n = 0;
+  for (const t of model.teams) n += t.asks + (t.orchestrator?.waits ? 1 : 0);
+  for (const s of model.spaces) for (const a of s.agents) if (a.waits) n++;
+  return n;
+}
+
+/** The next address in `list` after `current` (wrapping), or the first. */
+export function nextAfter(list, current) {
+  if (!list.length) return null;
+  const i = list.indexOf(current);
+  return list[(i + 1) % list.length] ?? list[0];
+}
+
+/** Whether a focused terminal id names this row's address ("t1n" or "dev/t1n" both match "dev/t1n"). */
+export function sameTerminal(focused, address) {
+  if (!focused || !address) return false;
+  if (focused === address) return true;
+  const a = String(address), f = String(focused);
+  return a.endsWith("/" + f) || f.endsWith("/" + a);
+}
+
+/** Every row in the model with the team it belongs to (null for solo agents). */
+function rows(model) {
+  const out = [];
+  for (const t of model.teams) {
+    if (t.orchestrator) out.push(t.orchestrator);
+    out.push(...t.lanes);
+  }
+  for (const s of model.spaces) out.push(...s.agents);
+  return out;
+}
+
+/**
+ * Per machine (null: this computer): its agents, how many are working, and
+ * how many things on it need you (a lane's asks, else 1 for a row that waits).
+ * @returns {Map<string|null, { agents: number, working: number, needs: number }>}
+ */
+export function machineStats(model) {
+  const out = new Map();
+  for (const r of rows(model)) {
+    const m = r.machine ?? null;
+    if (!out.has(m)) out.set(m, { agents: 0, working: 0, needs: 0 });
+    const s = out.get(m);
+    s.agents++;
+    if (r.status === "working") s.working++;
+    if (r.asks) s.needs += r.asks;
+    else if (r.waits) s.needs++;
+  }
+  return out;
+}
+
+/**
+ * The model as seen from one machine (undefined: all of them). A team stays
+ * while its orchestrator or any lane runs there; it keeps only those lanes,
+ * and its asks become theirs. Spaces stay when they live there.
+ */
+export function filterByMachine(model, machine) {
+  if (machine === undefined) return model;
+  const here = (r) => (r?.machine ?? null) === machine;
+  const teams = [];
+  for (const t of model.teams) {
+    const lanes = t.lanes.filter(here);
+    const lead = here(t.orchestrator);
+    if (!lanes.length && !lead) continue;
+    teams.push({ ...t, orchestrator: t.orchestrator, lanes, asks: lanes.reduce((n, l) => n + l.asks, 0), urgent: lanes.some((l) => l.urgent), working: lanes.filter((l) => l.status === "working").length });
+  }
+  return { teams, spaces: model.spaces.filter((s) => (s.machine ?? null) === machine) };
+}
+
+/** Where the Teams sidebar publishes what the conversation keys walk (views/sidebar.js writes, views/bar.js reads). */
+export const NAV_KEY = "deck.sidebar.nav";
+/** ⌘K (views/bar.js) sets this to a new value; the Teams sidebar takes the keyboard when it changes. */
+export const FOCUS_ASK_KEY = "deck.sidebar.focusAsk";
+
+/**
+ * One step through `list` from the focused terminal: dir 1 down, -1 up, wrapping.
+ * Not in the list: down starts at the top, up at the bottom. Null when empty.
+ * @param {string[]} list @param {string|null} current @param {1|-1} dir
+ */
+export function step(list, current, dir) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const i = list.findIndex((a) => sameTerminal(current, a));
+  if (i < 0) return dir > 0 ? list[0] : list[list.length - 1];
+  return list[(i + dir + list.length) % list.length];
+}
+
+/** A keys.json "deck.chat:<dir>" command -> { dir, needs }, or null. */
+export function chatCommand(cmd) {
+  const m = /^chat:(next|prev)(-needs)?$/.exec(String(cmd ?? "").trim());
+  return m ? { dir: m[1] === "next" ? 1 : -1, needs: Boolean(m[2]) } : null;
+}

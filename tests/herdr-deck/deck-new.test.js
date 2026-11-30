@@ -17,9 +17,21 @@ test("⌘⇧N is a global binding that opens deck-new, and nothing more specific
 test("main layout: only ⌥⌘1–4 (one per Deck view) and ⌘⇧J switch to the deck", () => {
   const keys = JSON.parse(read("keys.json"));
   assert.deepEqual(Object.keys(keys["layout:main"]).sort(), ["cmd-alt-1", "cmd-alt-2", "cmd-alt-3", "cmd-alt-4", "cmd-shift-j"]);
-  // Numbered left to right, as the bar shows them: Terminal, Chat, Issues, Goals.
+  // Numbered left to right, as the bar shows them: Terminal, Teams (where Chat was), Issues, Goals.
   assert.deepEqual([1, 2, 3, 4].map((n) => keys["layout:deck"]["cmd-alt-" + n]),
-    ["deck.go:terminal", "deck.go:chat", "deck.go:issues", "deck.go:goals"]);
+    ["deck.go:terminal", "deck.go:teams", "deck.go:issues", "deck.go:goals"]);
+});
+
+test("deck layout: Teams (the Slack-style sidebar) replaces Chat; the Terminal view keeps its own sidebar", () => {
+  const d = JSON.parse(read("layouts/deck.json"));
+  const main = d.children.find((c) => c.id === "deck-main");
+  const ids = main.children.map((c) => c.id);
+  assert.ok(!ids.includes("deck-chat"));
+  assert.ok(ids.includes("deck-teams") && ids.includes("deck-terminal"));
+  const blocks = (n) => [n, ...(n.children ?? []).flatMap(blocks)];
+  const mods = (id) => blocks(main.children.find((c) => c.id === id)).map((b) => b.content?.props?.view ?? b.content?.mod ?? (b.content?.tab ? "terminal" : null)).filter(Boolean);
+  assert.deepEqual(mods("deck-teams"), ["sidebar", "terminal"]);
+  assert.deepEqual(mods("deck-terminal"), ["spaces", "machines", "agents", "termhints", "terminal"]);
 });
 
 test("deck-new is an overlay mod that is never docked", () => {

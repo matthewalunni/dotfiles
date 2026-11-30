@@ -36,10 +36,10 @@
     {
       "id": "deck-main",
       "type": "stack",
-      "active": "deck-chat",
+      "active": "deck-teams",
       "children": [
         {
-          "id": "deck-chat",
+          "id": "deck-teams",
           "type": "row",
           "resizable": false,
           "divider": {
@@ -48,7 +48,7 @@
           },
           "children": [
             {
-              "id": "deck-chat-side",
+              "id": "deck-teams-side",
               "type": "column",
               "size": {
                 "px": 268
@@ -57,62 +57,46 @@
               "resizable": false,
               "children": [
                 {
-                  "id": "deck-chat-spaces",
+                  "id": "deck-teams-sidebar",
                   "type": "block",
                   "size": {
                     "weight": 1
                   },
-                  "min": 90,
-                  "content": {
-                    "mod": "spaces"
-                  }
-                },
-                {
-                  "id": "deck-chat-machines",
-                  "type": "block",
-                  "size": {
-                    "px": 120
-                  },
                   "content": {
                     "mod": "deck",
                     "props": {
-                      "view": "machines"
-                    }
-                  }
-                },
-                {
-                  "id": "deck-chat-agents",
-                  "type": "block",
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90,
-                  "content": {
-                    "mod": "agents"
-                  }
-                },
-                {
-                  "id": "deck-chat-hints",
-                  "type": "block",
-                  "size": {
-                    "px": 52
-                  },
-                  "content": {
-                    "mod": "deck",
-                    "props": {
-                      "view": "termhints"
+                      "view": "sidebar"
                     }
                   }
                 }
               ]
             },
             {
-              "id": "deck-chat-main",
+              "id": "deck-teams-pane",
               "type": "block",
               "content": {
-                "mod": "deck",
-                "props": {
-                  "view": "chat"
+                "tab": "active",
+                "pane": {
+                  "gap": 8,
+                  "radius": 10,
+                  "background": "background",
+                  "lone": true,
+                  "border": {
+                    "width": 1,
+                    "color": "raised"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "header": {
+                    "content": {
+                      "mod": "pane"
+                    },
+                    "height": 30,
+                    "position": "top",
+                    "reveal": "always"
+                  }
                 }
               }
             }
