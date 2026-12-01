@@ -109,5 +109,40 @@ has   'zsh bindkey, alt spelled out'      '^zsh +alt-h +my_widget$'
 if HOME=$home $SK --preview $home/.tmux.conf 3 | grep -q 'split-window'; then ok 'preview shows the line'
 else no 'preview shows the line'; fi
 
+# Enter runs the binding: keys become System Events steps (MODS \t kind \t value).
+steps() { HOME=$home $SK --steps $1 $2 | tr '\t' '|' | paste -sd' ' - }
+expect() { local got=$(steps $2 $3); [[ $got == $4 ]] && ok $1 || no "$1 — got: $got" }
+expect 'herdr prefix sequence'    herdr   'ctrl+a  h'      'control|char|a |char|h'
+expect 'named key'                herdr   'ctrl+a  space'  'control|char|a |code|49'
+expect 'tmux dash key after prefix' tmux  'C-a  -'         'control|char|a |char|-'
+expect 'tmux meta + arrow'        tmux    'M-Left'         'option|code|123'
+expect 'tmux capital keeps shift' tmux    'C-a  R'         'control|char|a |char|R'
+expect 'tmux key table key only'  tmux    'copy-mode-vi: v' '|char|v'
+expect 'ghostty mods'             ghostty 'cmd+shift+t'    'command,shift|char|t'
+expect 'ghostty sequence + prefix' ghostty 'global:ctrl+a>n' 'control|char|a |char|n'
+expect 'ghostty named char'       ghostty 'super+bracket_left' 'command|char|['
+expect 'zsh alt'                  zsh     'alt-h'          'option|char|h'
+expect 'zsh caret chords'         zsh     'ctrl-X^E'       'control|char|x control|char|e'
+if HOME=$home $SK --steps herdr 'ctrl+a  weird_key' >/dev/null 2>&1; then no 'unknown key fails'; else ok 'unknown key fails'; fi
+
+# --run: aerospace commands go to `aerospace`, other tools to osascript.
+bin=$home/bin log=$home/run.log; mkdir -p $bin
+print '#!/bin/sh\necho "aerospace $*" >> '$log > $bin/aerospace
+print '#!/bin/sh\nshift; for a; do echo "press $a"; done >> '$log > $bin/osascript
+chmod +x $bin/*
+PATH=$bin:$PATH HOME=$home $SK --run aerospace alt-shift-x $'flatten-workspace-tree\x1fmode main'
+PATH=$bin:$PATH HOME=$home $SK --run aerospace alt-b 'exec-and-forget echo ran >> '$log
+PATH=$bin:$PATH HOME=$home $SK --run herdr 'ctrl+a  z'
+sleep 0.2
+run=$(<$log)
+[[ $run == *'aerospace flatten-workspace-tree'*'aerospace mode main'* ]] && ok 'aerospace commands run in order' || no "aerospace commands — log: $run"
+[[ $run == *ran* ]] && ok 'exec-and-forget runs the shell command' || no "exec-and-forget — log: $run"
+[[ $run == *$'press control\tchar\ta'*$'press \tchar\tz'* ]] && ok 'other tools press the keys' || no "press — log: $run"
+
+# The table carries tool, key and raw commands as hidden fields for enter.
+if sed 's/^if \[\[ \${1:-} == --list \]\]; then$/if [[ ${1:-} == --dump ]]; then _table; exit; fi\n&/' $SK > $home/sk-dump &&
+   HOME=$home zsh $home/sk-dump --dump | grep -q $'\taerospace\talt-shift-g\tflatten-workspace-tree\x1fbalance-sizes$'
+then ok 'raw aerospace commands kept as hidden field'; else no 'raw aerospace commands kept as hidden field'; fi
+
 print "\n$PASS passed, $FAIL failed"
 (( FAIL == 0 ))

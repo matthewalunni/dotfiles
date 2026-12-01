@@ -8,7 +8,10 @@
 # templates: AeroSpace, Herdr, tmux, Ghostty and zsh bindkey. Each row is
 # TOOL  KEY  NOTE  ACTION, where NOTE is the comment at the end of the line,
 # else the comment above it (or above the run of bindings it belongs to).
-# In fzf: enter opens the chezmoi source at that line in $EDITOR, esc quits.
+# In fzf: enter runs the binding, ctrl-e opens the chezmoi source at that line
+# in $EDITOR, esc quits. Running it: AeroSpace commands go straight to
+# `aerospace`; for every other tool the keys are pressed (System Events) in the
+# window that had focus before, once this one has closed.
 # AeroSpace opens this in a floating window on alt-shift-/ (alt-?) via float-term.
 
 emulate -L zsh
@@ -25,7 +28,8 @@ local -a sources=(
 )
 sources+=(zsh:${^${(f)"$(print -l $HOME/.config/zsh/*.zsh(N))"}})
 
-# Emits: tool \t key \t action \t note \t file \t line
+# Emits: tool \t key \t action \t note \t file \t line \t raw
+# (raw: AeroSpace's commands, unaltered and \x1f-separated, for running them)
 _parse() {
   local tool=$1 file=$2
   awk -v tool=$tool -v file=$file -F '\t' '
@@ -41,7 +45,7 @@ _parse() {
     # A comment is the note for a binding only if it sits right above it, or above
     # an unbroken run of bindings (a "# Focus" header over four lines).
     function noteat(ln) { return (ln - 1 == lastok) ? note : "" }
-    function emit(k, a, ln, nt) { printf "%s\t%s\t%s\t%s\t%s\t%d\n", tool, k, a, nt, file, ln; note = nt; lastok = NR }
+    function emit(k, a, ln, nt) { printf "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", tool, k, a, nt, file, ln, RAW; RAW = ""; note = nt; lastok = NR }
     {
       line = $0
       t = trim(line)
@@ -63,19 +67,21 @@ _parse() {
       if (!inbind) next
       if (pending != "") {                       # inside a multi-line [ ... ] array
         a = t; sub(/,$/, "", a); a = unq(a)
-        if (t ~ /^\]/) { emit(pending, acts, pline, pnote); pending = ""; next }
+        if (t ~ /^\]/) { RAW = racts; emit(pending, acts, pline, pnote); pending = ""; next }
         acts = acts (acts == "" ? "" : "; ") a
+        racts = racts (racts == "" ? "" : "\x1f") a
         next
       }
       if (t !~ /=/) next
       k = trim(substr(t, 1, index(t, "=") - 1))
       v = inline(trim(substr(t, index(t, "=") + 1)))
       if (mode != "main") k = mode ": " k
-      if (v == "[") { pending = k; acts = ""; pline = NR; pnote = INL != "" ? INL : noteat(NR); next }
+      if (v == "[") { pending = k; acts = ""; racts = ""; pline = NR; pnote = INL != "" ? INL : noteat(NR); next }
       gsub(/^\[|\]$/, "", v)
       n = split(v, parts, /\x27[ \t]*,[ \t]*\x27/)
       a = ""
       for (i = 1; i <= n; i++) a = a (i > 1 ? "; " : "") unq(parts[i])
+      RAW = ""; for (i = 1; i <= n; i++) RAW = RAW (i > 1 ? "\x1f" : "") unq(parts[i])
       # exec-and-forget runs a shell command without waiting; show it as run:
       gsub(/exec-and-forget /, "run: ", a)
       prev = noteat(NR); emit(k, a, NR, INL != "" ? INL : prev); note = prev
@@ -142,14 +148,137 @@ _rows() {
   done
 }
 
-# Pad the visible columns into field 1; file and line stay as hidden fields 2-3.
+# Pad the visible columns into field 1; file, line, tool, key and raw action
+# stay as hidden fields 2-6.
 # The note goes before the action, so a narrow window cuts the command, not
 # the description.
 _table() {
   _rows | awk -F '\t' '{
-    printf "%-9s  %-22s  %-44s  %s\t%s\t%s\n", $1, $2, substr($4, 1, 44), $3, $5, $6
+    printf "%-9s  %-22s  %-44s  %s\t%s\t%s\t%s\t%s\t%s\n", $1, $2, substr($4, 1, 44), $3, $5, $6, $1, $2, $7
   }'
 }
+
+# Key steps for TOOL's KEY (as the table shows it), one per line:
+#   MODS \t code N     a key code (named keys: enter, left, f5 …)
+#   MODS \t char C     a typed character
+# MODS is a comma-separated list of control/option/shift/command, or empty.
+# Chords in a sequence are separated by spaces (herdr/tmux prefix) or by ">"
+# (Ghostty); zsh's caret notation (^X^E) is split into chords as well.
+typeset -gA _KEYCODE=(
+  enter 36 return 36 cr 36 tab 48 space 49 escape 53 esc 53
+  backspace 51 bspace 51 delete 117 dc 117 forward_delete 117
+  left 123 right 124 down 125 up 126
+  arrow_left 123 arrow_right 124 arrow_down 125 arrow_up 126
+  home 115 end 119 page_up 116 pageup 116 ppage 116 page_down 121 pagedown 121 npage 121
+  f1 122 f2 120 f3 99 f4 118 f5 96 f6 97 f7 98 f8 100 f9 101 f10 109 f11 103 f12 111
+)
+typeset -gA _KEYCHAR=(
+  slash / backslash '\' comma , period . minus - equal = semicolon ';'
+  quote "'" apostrophe "'" backquote '`' grave '`' grave_accent '`'
+  bracket_left '[' bracket_right ']' plus + question '?'
+)
+_steps() {
+  setopt local_options extended_glob
+  local tool=$1 key=$2 chord m k
+  local -a chords mods
+  [[ $tool == ghostty ]] && key=${key//>/ }
+  # A tmux key-table row ("copy-mode-vi: v"): press the key, as you would in that mode.
+  [[ $tool == tmux ]] && key=${key#*: }
+  if [[ $tool == zsh ]]; then
+    # alt-^X / ctrl-X^E: every ^ starts a new ctrl chord.
+    key=${key//\^/ ctrl-}
+  fi
+  chords=(${=key})
+  for chord in $chords; do
+    [[ $tool == ghostty ]] && chord=${chord##(global|all|unconsumed|performable|physical):}
+    mods=()
+    # Peel modifiers off the front; whatever is left is the key ("C--" is ctrl -).
+    while [[ ${#chord} -gt 1 && $chord == (#i)(ctrl|control|c|alt|opt|option|m|meta|shift|s|cmd|super|command)[-+]?* ]]; do
+      m=${${chord%%[-+]*}:l}
+      chord=${chord#*[-+]}
+      case $m in
+        ctrl|control|c) mods+=control ;;
+        alt|opt|option|m|meta) mods+=option ;;
+        shift|s) mods+=shift ;;
+        cmd|super|command) mods+=command ;;
+      esac
+    done
+    k=${chord:l}
+    if (( ${+_KEYCODE[$k]} )); then
+      print -r -- "${(j:,:)mods}	code	${_KEYCODE[$k]}"
+    elif (( ${+_KEYCHAR[$k]} )); then
+      print -r -- "${(j:,:)mods}	char	${_KEYCHAR[$k]}"
+    elif [[ $k == digit_[0-9] ]]; then
+      print -r -- "${(j:,:)mods}	char	${k#digit_}"
+    elif (( ${#chord} == 1 )); then
+      # With control/option, a capital letter means the letter itself.
+      (( $#mods )) && chord=${chord:l}
+      print -r -- "${(j:,:)mods}	char	$chord"
+    else
+      print -u2 "sk: don't know how to press '$chord'"
+      return 1
+    fi
+  done
+}
+
+# Press the steps (on stdin) with System Events.
+_press() {
+  osascript - "${(f)$(cat)}" >/dev/null <<'APPLESCRIPT'
+on run argv
+  tell application "System Events"
+    repeat with s in argv
+      set AppleScript's text item delimiters to tab
+      set {ms, kind, v} to text items of (s as text)
+      set AppleScript's text item delimiters to ","
+      set mods to {}
+      if ms is not "" then
+        repeat with m in text items of ms
+          set m to m as text
+          if m is "control" then set end of mods to control down
+          if m is "option" then set end of mods to option down
+          if m is "shift" then set end of mods to shift down
+          if m is "command" then set end of mods to command down
+        end repeat
+      end if
+      if kind is "code" then
+        key code (v as integer) using mods
+      else
+        keystroke v using mods
+      end if
+      delay 0.05
+    end repeat
+  end tell
+end run
+APPLESCRIPT
+}
+
+# Run a picked binding: TOOL KEY RAW (RAW: AeroSpace commands, \x1f-separated).
+_run() {
+  local tool=$1 key=$2 raw=$3 c steps
+  if [[ $tool == aerospace ]]; then
+    for c in ${(ps:\x1f:)raw}; do
+      if [[ $c == exec-and-forget\ * ]]; then
+        sh -c ${c#exec-and-forget } &!
+      else
+        aerospace ${(Q)${(z)c}}
+      fi
+    done
+  else
+    steps=$(_steps $tool $key) || return 1
+    # Nobody sees stderr once the window has closed, so say it out loud.
+    print -r -- $steps | _press || osascript -e 'display notification "Could not press the keys. Does Ghostty have Accessibility access?" with title "sk"'
+  fi
+}
+
+# For tests and scripts: the steps a key turns into, or run a binding now.
+if [[ ${1:-} == --steps ]]; then
+  _steps $2 $3
+  exit
+fi
+if [[ ${1:-} == --run ]]; then
+  _run $2 $3 "${4:-}"
+  exit
+fi
 
 if [[ ${1:-} == --list ]]; then
   _table | cut -f1
@@ -168,7 +297,7 @@ if [[ ${1:-} == --preview ]]; then
 fi
 
 if [[ ${1:-} == (-h|--help) ]]; then
-  sed -n '2,12p' $0 | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' $0 | sed 's/^# \{0,1\}//'
   exit
 fi
 
@@ -178,14 +307,32 @@ fi
 # file pickers); this list wants the full screen.
 export FZF_DEFAULT_OPTS=
 
-local pick
-pick=$(_table | fzf \
+local out
+out=$(_table | fzf \
   --delimiter '\t' --with-nth 1 --layout reverse \
-  --prompt 'keys> ' --header 'enter: open in $EDITOR · esc: quit' \
+  --prompt 'keys> ' --header 'enter: run it · ctrl-e: open in $EDITOR · esc: quit' \
   --preview "${(q)0:A} --preview {2} {3}" --preview-window 'down,50%,border-top,+{3}-/2' \
+  --expect ctrl-e \
   --no-sort --tiebreak=begin) || exit 0
 
-local file=${${(s:	:)pick}[2]} line=${${(s:	:)pick}[3]}
+local -a lines=("${(@f)out}")
+local how=$lines[1]
+local -a f=("${(@ps:\t:)lines[2]}")
+local file=$f[2] line=$f[3]
+
+if [[ $how != ctrl-e ]]; then
+  # Run it once this window has gone and focus is back where it was. The
+  # window closes when sk exits, so detach and shrug off the hangup.
+  local tool=$f[4] key=$f[5] raw=${f[6]:-}
+  # Catch a key sk can't press while the window is still here to say so.
+  if [[ $tool != aerospace ]] && ! _steps $tool $key >/dev/null; then
+    read -k1 '?press any key to close '
+    exit 1
+  fi
+  ( trap '' HUP; sleep 0.3; _run $tool $key "$raw" ) </dev/null >/dev/null 2>&1 &!
+  exit 0
+fi
+
 # Edit the chezmoi source when the file is managed, so the change sticks.
 # Templates shift line numbers, so find the same text in the source.
 if (( $+commands[chezmoi] )) && chezmoi source-path $file >/dev/null 2>&1; then
