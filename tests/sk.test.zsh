@@ -27,9 +27,15 @@ alt-f = 'fullscreen'
 alt-b = 'exec-and-forget open -a Firefox'  # Open Firefox
 alt-e = 'exec-and-forget open ~'
 # 2x2 grid
+# more detail on a second line
 alt-shift-g = [
   'flatten-workspace-tree',
   'balance-sizes',
+]
+
+alt-shift-x = [  # Two steps
+  'flatten-workspace-tree',
+  'mode main',
 ]
 
 [mode.service.binding]
@@ -78,25 +84,26 @@ out=$(HOME=$home $SK --list)
 has() { if print -r -- $out | grep -qE -- $2; then ok $1; else no "$1 — no row matches: $2"; fi }
 hasnt() { if print -r -- $out | grep -qE -- $2; then no "$1 — unexpected row: $2"; else ok $1; fi }
 
-has   'aerospace binding'                '^aerospace +alt-h +focus left +# Focus$'
-has   'note carries through a run'        '^aerospace +alt-j +focus down +# Focus$'
-has   'blank line ends the note'          '^aerospace +alt-f +fullscreen *$'
-has   'multi-line array joined'           '^aerospace +alt-shift-g +flatten-workspace-tree; balance-sizes +# 2x2 grid$'
-has   'exec-and-forget shown as run:'     '^aerospace +alt-b +run: open -a Firefox'
-has   'end-of-line comment is the note'   '^aerospace +alt-b .*# Open Firefox$'
-has   'end-of-line note stays on its line' '^aerospace +alt-e +run: open ~ *$'
-has   'herdr end-of-line comment'         '^herdr +ctrl\+a  z +zoom +# Zoom the pane$'
-has   'non-main mode is labelled'         '^aerospace +service: r +flatten-workspace-tree; mode main'
+# Rows are TOOL  KEY  NOTE  ACTION (NOTE is blank padding when absent).
+has   'aerospace binding'                '^aerospace +alt-h +Focus +focus left$'
+has   'note carries through a run'        '^aerospace +alt-j +Focus +focus down$'
+has   'blank line ends the note'          '^aerospace +alt-f +fullscreen$'
+has   'multi-line comment noted by line 1' '^aerospace +alt-shift-g +2x2 grid +flatten-workspace-tree; balance-sizes$'
+has   'exec-and-forget shown as run:'     '^aerospace +alt-b +Open Firefox +run: open -a Firefox$'
+has   'end-of-line note stays on its line' '^aerospace +alt-e +run: open ~$'
+has   'array opener end-of-line comment' '^aerospace +alt-shift-x +Two steps +flatten-workspace-tree; mode main$'
+has   'herdr end-of-line comment'         '^herdr +ctrl\+a  z +Zoom the pane +zoom$'
+has   'non-main mode is labelled'         '^aerospace +service: r +flatten-workspace-tree; mode main$'
 hasnt 'non-binding sections ignored'      'inner\.horizontal'
-has   'herdr prefix expanded'             '^herdr +ctrl\+a  h +focus pane left +# Vim-style pane focus$'
-has   'herdr command block'               '^herdr +ctrl\+a  space +herdr-rotate-split +# Flip a split$'
+has   'herdr prefix expanded'             '^herdr +ctrl\+a  h +Vim-style pane focus +focus pane left$'
+has   'herdr command block'               '^herdr +ctrl\+a  space +Flip a split +herdr-rotate-split$'
 hasnt 'herdr non-key settings ignored'    'mouse_scroll'
-has   'tmux "-" key is a key, not a flag' '^tmux +C-a  - +split-window -v'
-has   'tmux root table has no prefix'     '^tmux +C-h +select-pane -L'
-has   'tmux key table is labelled'        '^tmux +copy-mode-vi: v +send -X begin-selection'
+has   'tmux "-" key is a key, not a flag' '^tmux +C-a  - +Splits +split-window -v$'
+has   'tmux root table has no prefix'     '^tmux +C-h +Splits +select-pane -L$'
+has   'tmux key table is labelled'        '^tmux +copy-mode-vi: v +Splits +send -X begin-selection$'
 hasnt 'tmux mouse bindings skipped'       'MouseDrag'
-has   'ghostty keybind'                   '^ghostty +cmd\+shift\+t +new_tab'
-has   'zsh bindkey, alt spelled out'      '^zsh +alt-h +my_widget *$'
+has   'ghostty keybind'                   '^ghostty +cmd\+shift\+t +new_tab$'
+has   'zsh bindkey, alt spelled out'      '^zsh +alt-h +my_widget$'
 
 # Preview mode prints the file around the line without needing fzf.
 if HOME=$home $SK --preview $home/.tmux.conf 3 | grep -q 'split-window'; then ok 'preview shows the line'

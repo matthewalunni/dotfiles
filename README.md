@@ -265,13 +265,25 @@ Run the test suite with `zsh tests/completion.test.zsh`.
 ## Searching Keybindings (`sk`)
 
 `sk` puts every keybinding from the applied configs (AeroSpace, Herdr, tmux,
-Ghostty, zsh `bindkey`) into one fzf list: tool, key, action, and the comment
-above it. The preview shows the binding in its file; `enter` opens the
-chezmoi source at that line in `$EDITOR`. `alt-?` (AeroSpace) opens it in a
-floating Ghostty window. `sk --list` prints the table for grepping.
+Ghostty, zsh `bindkey`) into one fzf list: tool, key, a note (the comment at
+the end of the binding's line, else the one above it), and the action. The
+preview shows the binding in its file; `enter` opens the chezmoi source at
+that line in `$EDITOR`. `alt-?` (AeroSpace) opens it in a floating window.
+`sk --list` prints the table for grepping.
 
 It parses the config files rather than asking each tool, so a binding only
 shows up if it's written in one of those files (built-in defaults don't).
+
+## Floating Terminal (`float-term`)
+
+`alt-shift-enter` opens a Ghostty window that floats over the AeroSpace tiles,
+opaque and centred at 70% of the screen. `float-term CMD` does the same but
+runs `CMD`, and the window closes when it exits (`alt-?` is `float-term sk`).
+
+It asks the running Ghostty for the window over AppleScript instead of
+`open -na Ghostty -e`, which starts a separate app instance and can stop on
+an "Allow Ghostty to execute …?" prompt. The first use asks once for
+permission for AeroSpace to control Ghostty and System Events.
 
 ## Sweeping Landed Worktrees
 

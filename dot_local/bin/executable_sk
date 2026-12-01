@@ -6,9 +6,10 @@
 #
 # Reads the applied configs (what's actually in effect), not the chezmoi
 # templates: AeroSpace, Herdr, tmux, Ghostty and zsh bindkey. Each row is
-# TOOL  KEY  ACTION  NOTE, where NOTE is the nearest comment above the line.
-# In fzf: enter opens the config at that line in $EDITOR, esc quits.
-# AeroSpace opens this in a floating window on alt-shift-/ (alt-?).
+# TOOL  KEY  NOTE  ACTION, where NOTE is the comment at the end of the line,
+# else the comment above it (or above the run of bindings it belongs to).
+# In fzf: enter opens the chezmoi source at that line in $EDITOR, esc quits.
+# AeroSpace opens this in a floating window on alt-shift-/ (alt-?) via float-term.
 
 emulate -L zsh
 setopt no_unset pipe_fail
@@ -30,15 +31,15 @@ _parse() {
   awk -v tool=$tool -v file=$file -F '\t' '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     function unq(s)  { s = trim(s); gsub(/^["\x27]|["\x27]$/, "", s); return s }
-    # A comment is the note for a binding only if it sits right above it, or above
-    # an unbroken run of bindings (a "# Focus" header over four lines).
     # Split an end-of-line comment off a TOML value (`k = 'v'  # note`):
     # returns the value and leaves the comment in INL.
     function inline(v) {
       INL = ""
-      if (match(v, /[\x27"\]][ \t]+#/)) { INL = trim(substr(v, RSTART + RLENGTH)); v = trim(substr(v, 1, RSTART)) }
+      if (match(v, /[\x27"\[\]][ \t]+#/)) { INL = trim(substr(v, RSTART + RLENGTH)); v = trim(substr(v, 1, RSTART)) }
       return v
     }
+    # A comment is the note for a binding only if it sits right above it, or above
+    # an unbroken run of bindings (a "# Focus" header over four lines).
     function noteat(ln) { return (ln - 1 == lastok) ? note : "" }
     function emit(k, a, ln, nt) { printf "%s\t%s\t%s\t%s\t%s\t%d\n", tool, k, a, nt, file, ln; note = nt; lastok = NR }
     {
@@ -48,8 +49,10 @@ _parse() {
       if (t ~ /^#/) {
         c = t; sub(/^#+[ \t]*/, "", c)
         # A divider line (=== or ---) is not a note
-        if (c !~ /^[=\-]+$/ && c != "") note = c
-        lastok = NR
+        # A comment spanning several lines is noted by its first line.
+        if (NR - 1 != lastcmt) got = 0
+        if (c !~ /^[=\-]+$/ && c != "" && !got) { note = c; got = 1 }
+        lastok = NR; lastcmt = NR
         next
       }
     }
@@ -68,7 +71,7 @@ _parse() {
       k = trim(substr(t, 1, index(t, "=") - 1))
       v = inline(trim(substr(t, index(t, "=") + 1)))
       if (mode != "main") k = mode ": " k
-      if (v == "[") { pending = k; acts = ""; pline = NR; pnote = noteat(NR); next }
+      if (v == "[") { pending = k; acts = ""; pline = NR; pnote = INL != "" ? INL : noteat(NR); next }
       gsub(/^\[|\]$/, "", v)
       n = split(v, parts, /\x27[ \t]*,[ \t]*\x27/)
       a = ""
@@ -139,10 +142,12 @@ _rows() {
   done
 }
 
-# Pad the visible columns so they line up; file and line stay as hidden fields 5-6.
+# Pad the visible columns into field 1; file and line stay as hidden fields 2-3.
+# The note goes before the action, so a narrow window cuts the command, not
+# the description.
 _table() {
   _rows | awk -F '\t' '{
-    printf "%-9s  %-22s  %-48s  %s\t%s\t%s\n", $1, $2, substr($3, 1, 48), ($4 == "" ? "" : "# " $4), $5, $6
+    printf "%-9s  %-22s  %-44s  %s\t%s\t%s\n", $1, $2, substr($4, 1, 44), $3, $5, $6
   }'
 }
 
@@ -153,28 +158,31 @@ fi
 
 # fzf calls back with the file and line of the highlighted row.
 if [[ ${1:-} == --preview ]]; then
-  local file=$2 line=$3 from=$(( $3 > 8 ? $3 - 8 : 1 ))
   local bat=${commands[bat]:-${commands[batcat]:-}}
   if [[ -n $bat ]]; then
-    $bat --color=always --style=numbers --highlight-line $line --line-range $from: $file
+    $bat --color=always --style=numbers --highlight-line $3 $2
   else
-    sed -n "${from},\$(( line + 30 ))p" $file
+    cat -n $2
   fi
   exit
 fi
 
 if [[ ${1:-} == (-h|--help) ]]; then
-  sed -n '2,11p' $0 | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' $0 | sed 's/^# \{0,1\}//'
   exit
 fi
 
 (( $+commands[fzf] )) || { print -u2 "sk: needs fzf"; exit 1 }
 
+# Ignore the shell's fzf defaults (their --height/--border/preview are for
+# file pickers); this list wants the full screen.
+export FZF_DEFAULT_OPTS=
+
 local pick
 pick=$(_table | fzf \
-  --delimiter '\t' --with-nth 1 \
+  --delimiter '\t' --with-nth 1 --layout reverse \
   --prompt 'keys> ' --header 'enter: open in $EDITOR · esc: quit' \
-  --preview "${(q)0:A} --preview {2} {3}" --preview-window 'down,40%,border-top' \
+  --preview "${(q)0:A} --preview {2} {3}" --preview-window 'down,50%,border-top,+{3}-/2' \
   --no-sort --tiebreak=begin) || exit 0
 
 local file=${${(s:	:)pick}[2]} line=${${(s:	:)pick}[3]}
