@@ -43,11 +43,8 @@ alt-shift-enter = 'exec-and-forget ~/.local/bin/float-term'  # Floating, centred
 alt-b = 'exec-and-forget open -a Firefox'        # Open / focus Firefox
 alt-e = 'exec-and-forget open ~'                 # Home folder in Finder
 
-# vimos: keyboard hints (alt-;), scroll mode (alt-.), grid (alt-/), visual (alt-v)
-alt-semicolon = 'exec-and-forget ~/.local/bin/vimos hint'  # vimos: keyboard hints
-alt-period = 'exec-and-forget ~/.local/bin/vimos scroll'   # vimos: scroll mode
-alt-slash = 'exec-and-forget ~/.local/bin/vimos grid'      # vimos: grid mode
-alt-v = 'exec-and-forget ~/.local/bin/vimos visual'        # vimos: visual mode
+# vimos binds its own hotkeys (alt-; hints, alt-. scroll, alt-/ grid, alt-v visual).
+# Don't bind them here too: a second `vimos hint` closes the mode the first opened.
 # alt-? : fuzzy-search every keybinding (sk) in a floating terminal
 alt-shift-slash = 'exec-and-forget ~/.local/bin/float-term ~/.local/bin/sk'  # Search all keybindings (sk)
 
