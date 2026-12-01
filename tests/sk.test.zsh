@@ -24,6 +24,8 @@ alt-h = 'focus left'
 alt-j = 'focus down'
 
 alt-f = 'fullscreen'
+alt-b = 'exec-and-forget open -a Firefox'  # Open Firefox
+alt-e = 'exec-and-forget open ~'
 # 2x2 grid
 alt-shift-g = [
   'flatten-workspace-tree',
@@ -42,6 +44,7 @@ mouse_scroll_lines = 12
 prefix = "ctrl+a"
 # Vim-style pane focus
 focus_pane_left = "prefix+h"
+zoom = "prefix+z"  # Zoom the pane
 
 # Flip a split
 [[keys.command]]
@@ -79,6 +82,10 @@ has   'aerospace binding'                '^aerospace +alt-h +focus left +# Focus
 has   'note carries through a run'        '^aerospace +alt-j +focus down +# Focus$'
 has   'blank line ends the note'          '^aerospace +alt-f +fullscreen *$'
 has   'multi-line array joined'           '^aerospace +alt-shift-g +flatten-workspace-tree; balance-sizes +# 2x2 grid$'
+has   'exec-and-forget shown as run:'     '^aerospace +alt-b +run: open -a Firefox'
+has   'end-of-line comment is the note'   '^aerospace +alt-b .*# Open Firefox$'
+has   'end-of-line note stays on its line' '^aerospace +alt-e +run: open ~ *$'
+has   'herdr end-of-line comment'         '^herdr +ctrl\+a  z +zoom +# Zoom the pane$'
 has   'non-main mode is labelled'         '^aerospace +service: r +flatten-workspace-tree; mode main'
 hasnt 'non-binding sections ignored'      'inner\.horizontal'
 has   'herdr prefix expanded'             '^herdr +ctrl\+a  h +focus pane left +# Vim-style pane focus$'

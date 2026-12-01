@@ -32,6 +32,13 @@ _parse() {
     function unq(s)  { s = trim(s); gsub(/^["\x27]|["\x27]$/, "", s); return s }
     # A comment is the note for a binding only if it sits right above it, or above
     # an unbroken run of bindings (a "# Focus" header over four lines).
+    # Split an end-of-line comment off a TOML value (`k = 'v'  # note`):
+    # returns the value and leaves the comment in INL.
+    function inline(v) {
+      INL = ""
+      if (match(v, /[\x27"\]][ \t]+#/)) { INL = trim(substr(v, RSTART + RLENGTH)); v = trim(substr(v, 1, RSTART)) }
+      return v
+    }
     function noteat(ln) { return (ln - 1 == lastok) ? note : "" }
     function emit(k, a, ln, nt) { printf "%s\t%s\t%s\t%s\t%s\t%d\n", tool, k, a, nt, file, ln; note = nt; lastok = NR }
     {
@@ -59,14 +66,16 @@ _parse() {
       }
       if (t !~ /=/) next
       k = trim(substr(t, 1, index(t, "=") - 1))
-      v = trim(substr(t, index(t, "=") + 1))
+      v = inline(trim(substr(t, index(t, "=") + 1)))
       if (mode != "main") k = mode ": " k
       if (v == "[") { pending = k; acts = ""; pline = NR; pnote = noteat(NR); next }
       gsub(/^\[|\]$/, "", v)
       n = split(v, parts, /\x27[ \t]*,[ \t]*\x27/)
       a = ""
       for (i = 1; i <= n; i++) a = a (i > 1 ? "; " : "") unq(parts[i])
-      emit(k, a, NR, noteat(NR))
+      # exec-and-forget runs a shell command without waiting; show it as run:
+      gsub(/exec-and-forget /, "run: ", a)
+      prev = noteat(NR); emit(k, a, NR, INL != "" ? INL : prev); note = prev
     }
 
     tool == "herdr" {
@@ -75,12 +84,12 @@ _parse() {
       if (t ~ /^\[/) { inkeys = 0; incmd = 0; next }
       if (t !~ /=/) next
       k = trim(substr(t, 1, index(t, "=") - 1))
-      v = unq(substr(t, index(t, "=") + 1))
+      v = unq(inline(trim(substr(t, index(t, "=") + 1))))
       if (inkeys) {
         if (k == "prefix") { prefix = v; emit(v, "prefix", NR, noteat(NR)); next }
         gsub(/prefix\+/, prefix "  ", v)
         gsub(/_/, " ", k)
-        emit(v, k, NR, noteat(NR))
+        prev = noteat(NR); emit(v, k, NR, INL != "" ? INL : prev); note = prev
       } else if (incmd) {
         if (k == "key") { gsub(/prefix\+/, prefix "  ", v); ck = v; cline = NR }
         if (k == "command" && ck != "") { emit(ck, v, cline, cnote); incmd = 0 }
