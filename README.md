@@ -262,6 +262,17 @@ reset.
 
 Run the test suite with `zsh tests/completion.test.zsh`.
 
+## Searching Keybindings (`sk`)
+
+`sk` puts every keybinding from the applied configs (AeroSpace, Herdr, tmux,
+Ghostty, zsh `bindkey`) into one fzf list: tool, key, action, and the comment
+above it. The preview shows the binding in its file; `enter` opens the
+chezmoi source at that line in `$EDITOR`. `alt-?` (AeroSpace) opens it in a
+floating Ghostty window. `sk --list` prints the table for grepping.
+
+It parses the config files rather than asking each tool, so a binding only
+shows up if it's written in one of those files (built-in defaults don't).
+
 ## Sweeping Landed Worktrees
 
 `sweep` (in `dot_local/bin/`) audits every worktree in the current repo against

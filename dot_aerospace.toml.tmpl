@@ -47,6 +47,8 @@ alt-semicolon = 'exec-and-forget ~/.local/bin/vimos hint'
 alt-period = 'exec-and-forget ~/.local/bin/vimos scroll'
 alt-slash = 'exec-and-forget ~/.local/bin/vimos grid'
 alt-v = 'exec-and-forget ~/.local/bin/vimos visual'
+# alt-? : fuzzy-search every keybinding (sk) in a floating terminal
+alt-shift-slash = 'exec-and-forget open -na Ghostty --args --title=sk-keybinds --quit-after-last-window-closed=true -e ~/.local/bin/sk'
 
 # Windows
 alt-q = 'close'
@@ -147,6 +149,10 @@ run = 'layout floating'
 
 [[on-window-detected]]
 if.app-id = 'com.apple.archiveutility'
+run = 'layout floating'
+
+[[on-window-detected]]
+if.window-title-regex-substring = 'sk-keybinds'
 run = 'layout floating'
 
 # Chrome for Testing is what coding agents drive (it's a separate app from

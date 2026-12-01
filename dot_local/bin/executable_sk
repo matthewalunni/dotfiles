@@ -1,0 +1,179 @@
+#!/usr/bin/env zsh
+# sk — fuzzy-search every keybinding in my dotfiles.
+#
+#   sk            pick a binding in fzf (preview shows it in its config file)
+#   sk --list     print the table instead (for grep / scripts)
+#
+# Reads the applied configs (what's actually in effect), not the chezmoi
+# templates: AeroSpace, Herdr, tmux, Ghostty and zsh bindkey. Each row is
+# TOOL  KEY  ACTION  NOTE, where NOTE is the nearest comment above the line.
+# In fzf: enter opens the config at that line in $EDITOR, esc quits.
+# AeroSpace opens this in a floating window on alt-shift-/ (alt-?).
+
+emulate -L zsh
+setopt no_unset pipe_fail
+# Launched from AeroSpace there's no login PATH, so make sure fzf/bat/chezmoi resolve.
+path+=(/opt/homebrew/bin /usr/local/bin $HOME/.local/bin)
+
+local -a sources=(
+  aerospace:$HOME/.aerospace.toml
+  herdr:$HOME/.config/herdr/config.toml
+  tmux:$HOME/.tmux.conf
+  ghostty:$HOME/.config/ghostty/config
+  zsh:$HOME/.zshrc
+)
+sources+=(zsh:${^${(f)"$(print -l $HOME/.config/zsh/*.zsh(N))"}})
+
+# Emits: tool \t key \t action \t note \t file \t line
+_parse() {
+  local tool=$1 file=$2
+  awk -v tool=$tool -v file=$file -F '\t' '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    function unq(s)  { s = trim(s); gsub(/^["\x27]|["\x27]$/, "", s); return s }
+    # A comment is the note for a binding only if it sits right above it, or above
+    # an unbroken run of bindings (a "# Focus" header over four lines).
+    function noteat(ln) { return (ln - 1 == lastok) ? note : "" }
+    function emit(k, a, ln, nt) { printf "%s\t%s\t%s\t%s\t%s\t%d\n", tool, k, a, nt, file, ln; note = nt; lastok = NR }
+    {
+      line = $0
+      t = trim(line)
+      if (t == "") next
+      if (t ~ /^#/) {
+        c = t; sub(/^#+[ \t]*/, "", c)
+        # A divider line (=== or ---) is not a note
+        if (c !~ /^[=\-]+$/ && c != "") note = c
+        lastok = NR
+        next
+      }
+    }
+
+    tool == "aerospace" {
+      if (t ~ /^\[mode\.[^.]+\.binding\]/) { mode = t; sub(/^\[mode\./, "", mode); sub(/\..*/, "", mode); inbind = 1; next }
+      if (t ~ /^\[/) { inbind = 0; next }
+      if (!inbind) next
+      if (pending != "") {                       # inside a multi-line [ ... ] array
+        a = t; sub(/,$/, "", a); a = unq(a)
+        if (t ~ /^\]/) { emit(pending, acts, pline, pnote); pending = ""; next }
+        acts = acts (acts == "" ? "" : "; ") a
+        next
+      }
+      if (t !~ /=/) next
+      k = trim(substr(t, 1, index(t, "=") - 1))
+      v = trim(substr(t, index(t, "=") + 1))
+      if (mode != "main") k = mode ": " k
+      if (v == "[") { pending = k; acts = ""; pline = NR; pnote = noteat(NR); next }
+      gsub(/^\[|\]$/, "", v)
+      n = split(v, parts, /\x27[ \t]*,[ \t]*\x27/)
+      a = ""
+      for (i = 1; i <= n; i++) a = a (i > 1 ? "; " : "") unq(parts[i])
+      emit(k, a, NR, noteat(NR))
+    }
+
+    tool == "herdr" {
+      if (t == "[keys]") { inkeys = 1; next }
+      if (t == "[[keys.command]]") { inkeys = 0; incmd = 1; ck = ""; cnote = noteat(NR); next }
+      if (t ~ /^\[/) { inkeys = 0; incmd = 0; next }
+      if (t !~ /=/) next
+      k = trim(substr(t, 1, index(t, "=") - 1))
+      v = unq(substr(t, index(t, "=") + 1))
+      if (inkeys) {
+        if (k == "prefix") { prefix = v; emit(v, "prefix", NR, noteat(NR)); next }
+        gsub(/prefix\+/, prefix "  ", v)
+        gsub(/_/, " ", k)
+        emit(v, k, NR, noteat(NR))
+      } else if (incmd) {
+        if (k == "key") { gsub(/prefix\+/, prefix "  ", v); ck = v; cline = NR }
+        if (k == "command" && ck != "") { emit(ck, v, cline, cnote); incmd = 0 }
+      }
+    }
+
+    tool == "tmux" {
+      if (t ~ /set(-option)? -g prefix /) { prefix = t; sub(/.* prefix /, "", prefix); next }
+      if (t !~ /^bind(-key)? /) next
+      n = split(t, w, /[ \t]+/)
+      table = "prefix"; i = 2
+      while (i <= n && w[i] ~ /^-./) {
+        if (w[i] == "-n") table = "root"
+        else if (w[i] == "-T") { i++; table = w[i] }
+        i++
+      }
+      k = w[i]; gsub(/^["\x27]|["\x27]$/, "", k)
+      if (k ~ /^Mouse/) next
+      a = ""; for (j = i + 1; j <= n; j++) a = a (j > i + 1 ? " " : "") w[j]
+      if (table == "prefix") k = (prefix == "" ? "C-b" : prefix) "  " k
+      else if (table != "root") k = table ": " k
+      emit(k, a, NR, noteat(NR))
+    }
+
+    tool == "ghostty" {
+      if (t !~ /^keybind[ \t]*=/) next
+      v = trim(substr(t, index(t, "=") + 1))
+      emit(substr(v, 1, index(v, "=") - 1), substr(v, index(v, "=") + 1), NR, noteat(NR))
+    }
+
+    tool == "zsh" {
+      if (t !~ /^bindkey /) next
+      n = split(t, w, /[ \t]+/)
+      i = 2; while (i <= n && w[i] ~ /^-/) i += (w[i] == "-M" ? 2 : 1)
+      k = w[i]; gsub(/^["\x27]|["\x27]$/, "", k)
+      sub(/^\^\[/, "alt-", k); sub(/^\^/, "ctrl-", k)
+      emit(k, w[i + 1], NR, noteat(NR))
+    }
+  ' $file
+}
+
+_rows() {
+  local s tool file
+  for s in $sources; do
+    tool=${s%%:*} file=${s#*:}
+    [[ -r $file ]] && _parse $tool $file
+  done
+}
+
+# Pad the visible columns so they line up; file and line stay as hidden fields 5-6.
+_table() {
+  _rows | awk -F '\t' '{
+    printf "%-9s  %-22s  %-48s  %s\t%s\t%s\n", $1, $2, substr($3, 1, 48), ($4 == "" ? "" : "# " $4), $5, $6
+  }'
+}
+
+if [[ ${1:-} == --list ]]; then
+  _table | cut -f1
+  exit
+fi
+
+# fzf calls back with the file and line of the highlighted row.
+if [[ ${1:-} == --preview ]]; then
+  local file=$2 line=$3 from=$(( $3 > 8 ? $3 - 8 : 1 ))
+  local bat=${commands[bat]:-${commands[batcat]:-}}
+  if [[ -n $bat ]]; then
+    $bat --color=always --style=numbers --highlight-line $line --line-range $from: $file
+  else
+    sed -n "${from},\$(( line + 30 ))p" $file
+  fi
+  exit
+fi
+
+if [[ ${1:-} == (-h|--help) ]]; then
+  sed -n '2,11p' $0 | sed 's/^# \{0,1\}//'
+  exit
+fi
+
+(( $+commands[fzf] )) || { print -u2 "sk: needs fzf"; exit 1 }
+
+local pick
+pick=$(_table | fzf \
+  --delimiter '\t' --with-nth 1 \
+  --prompt 'keys> ' --header 'enter: open in $EDITOR · esc: quit' \
+  --preview "${(q)0:A} --preview {2} {3}" --preview-window 'down,40%,border-top' \
+  --no-sort --tiebreak=begin) || exit 0
+
+local file=${${(s:	:)pick}[2]} line=${${(s:	:)pick}[3]}
+# Edit the chezmoi source when the file is managed, so the change sticks.
+# Templates shift line numbers, so find the same text in the source.
+if (( $+commands[chezmoi] )) && chezmoi source-path $file >/dev/null 2>&1; then
+  local text=$(sed -n "${line}p" $file) src=$(chezmoi source-path $file) n
+  n=$(grep -nxF -- $text $src | head -1 | cut -d: -f1)
+  file=$src line=${n:-$line}
+fi
+${EDITOR:-vi} +$line $file
