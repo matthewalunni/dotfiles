@@ -13,6 +13,13 @@ if ! command -v brew >/dev/null; then
   exit 0
 fi
 
+# Homebrew 7 refuses third-party taps until they are trusted. Listing a tap in
+# the Brewfile is the decision to trust it, so trust every one it names.
+if brew trust --help >/dev/null 2>&1; then
+  taps=$(sed -n 's/^tap "\([^"]*\)".*/\1/p' "{{ .chezmoi.sourceDir }}/Brewfile")
+  [ -n "$taps" ] && brew trust --tap $taps >/dev/null || true
+fi
+
 # Never fail: this is a `before` script, so a non-zero exit aborts the whole
 # apply and, since chezmoi only records success, every apply after it too.
 if ! brew bundle --file="{{ .chezmoi.sourceDir }}/Brewfile"; then
