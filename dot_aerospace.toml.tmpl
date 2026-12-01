@@ -55,6 +55,17 @@ alt-f = 'fullscreen'
 # Hyprland togglesplit
 alt-g = 'layout tiles horizontal vertical'
 alt-comma = 'layout accordion horizontal vertical'
+# 2x2 grid of the first four windows on the workspace (extra windows stay as
+# extra columns): flatten, lay out as columns, then stack 2nd on 1st, 4th on 3rd
+alt-shift-g = [
+  'flatten-workspace-tree',
+  'layout tiles horizontal',
+  'focus --dfs-index 1',
+  'join-with left',
+  'focus --dfs-index 3',
+  'join-with left',
+  'balance-sizes',
+]
 
 # Focus
 alt-h = 'focus left'
