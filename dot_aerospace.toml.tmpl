@@ -37,16 +37,19 @@ outer.right = 10
 
 [mode.main.binding]
 # Apps
-alt-t = 'exec-and-forget open -na Ghostty'
-alt-enter = 'exec-and-forget open -na Ghostty'
-alt-b = 'exec-and-forget open -a Firefox'
-alt-e = 'exec-and-forget open ~'
+alt-t = 'exec-and-forget open -na Ghostty'      # New Ghostty window
+alt-enter = 'exec-and-forget open -na Ghostty'  # New Ghostty window
+alt-shift-enter = 'exec-and-forget ~/.local/bin/float-term'  # Floating, centred terminal
+alt-b = 'exec-and-forget open -a Firefox'        # Open / focus Firefox
+alt-e = 'exec-and-forget open ~'                 # Home folder in Finder
 
 # vimos: keyboard hints (alt-;), scroll mode (alt-.), grid (alt-/), visual (alt-v)
-alt-semicolon = 'exec-and-forget ~/.local/bin/vimos hint'
-alt-period = 'exec-and-forget ~/.local/bin/vimos scroll'
-alt-slash = 'exec-and-forget ~/.local/bin/vimos grid'
-alt-v = 'exec-and-forget ~/.local/bin/vimos visual'
+alt-semicolon = 'exec-and-forget ~/.local/bin/vimos hint'  # vimos: keyboard hints
+alt-period = 'exec-and-forget ~/.local/bin/vimos scroll'   # vimos: scroll mode
+alt-slash = 'exec-and-forget ~/.local/bin/vimos grid'      # vimos: grid mode
+alt-v = 'exec-and-forget ~/.local/bin/vimos visual'        # vimos: visual mode
+# alt-? : fuzzy-search every keybinding (sk) in a floating terminal
+alt-shift-slash = 'exec-and-forget ~/.local/bin/float-term ~/.local/bin/sk'  # Search all keybindings (sk)
 
 # Windows
 alt-q = 'close'
@@ -55,6 +58,18 @@ alt-f = 'fullscreen'
 # Hyprland togglesplit
 alt-g = 'layout tiles horizontal vertical'
 alt-comma = 'layout accordion horizontal vertical'
+# 2x2 grid of the first four windows
+# Flatten, lay out as columns, then stack 2nd on 1st and 4th on 3rd.
+# Any windows past four stay as extra columns.
+alt-shift-g = [
+  'flatten-workspace-tree',
+  'layout tiles horizontal',
+  'focus --dfs-index 1',
+  'join-with left',
+  'focus --dfs-index 3',
+  'join-with left',
+  'balance-sizes',
+]
 
 # Focus
 alt-h = 'focus left'

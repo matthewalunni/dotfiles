@@ -1,0 +1,77 @@
+#!/usr/bin/env zsh
+# float-term — open an opaque Ghostty window, floating and centred over the
+# AeroSpace tiles.
+#
+#   float-term            a shell (alt-shift-enter)
+#   float-term CMD...     run CMD instead; the window closes when it exits
+#                         (alt-? runs `float-term sk`)
+#
+# The window comes from the running Ghostty via its AppleScript dictionary,
+# not `open -na Ghostty -e`: that starts a whole new app instance, and Ghostty
+# can stop to ask "Allow Ghostty to execute …?" before running the command.
+
+emulate -L zsh
+setopt no_unset pipe_fail
+# Launched from AeroSpace there's no login PATH.
+path+=(/opt/homebrew/bin /usr/local/bin)
+
+if [[ ${1:-} == (-h|--help) ]]; then
+  sed -n '2,11p' $0 | sed 's/^# \{0,1\}//'
+  exit
+fi
+
+readonly GHOSTTY=com.mitchellh.ghostty
+_ghostty_windows() { aerospace list-windows --monitor all --app-bundle-id $GHOSTTY --format '%{window-id}' }
+
+local -a before=(${(f)"$(_ghostty_windows)"})
+
+# CMD is typed into a shell, so quote each word.
+osascript - "${(j: :)${(q)@}}" >/dev/null <<'APPLESCRIPT' || exit 1
+on run argv
+  set cmd to item 1 of argv
+  tell application "Ghostty"
+    if cmd is "" then
+      set w to new window
+    else
+      -- Typed into a normal shell rather than passed as `command`: Ghostty
+      -- keeps a `command` window open ("Process exited. Press any key")
+      -- whatever wait-after-command says. With exec, the window closes as
+      -- soon as the command exits.
+      set w to new window with configuration {initial input:"exec " & cmd & linefeed}
+    end if
+    -- Opaque, so the tiles underneath don't show through the text.
+    perform action "toggle_background_opacity" on focused terminal of selected tab of w
+  end tell
+end run
+APPLESCRIPT
+
+# Wait for AeroSpace to see the new window, then float it.
+local id i
+for i in {1..40}; do
+  id=$(_ghostty_windows | grep -vxF -f <(print -l -- $before) | head -1)
+  [[ -n $id ]] && break
+  sleep 0.05
+done
+[[ -n $id ]] || { print -u2 "float-term: new window never appeared"; exit 1 }
+aerospace layout floating --window-id $id
+
+# Centre it at 70% of the screen it opened on. NSScreen is bottom-left based;
+# System Events is top-left of the primary screen. The new window is
+# Ghostty's front window. Ghostty's own initial sizing can land after ours, so
+# keep setting it until it sticks.
+osascript -l JavaScript >/dev/null <<'JXA'
+ObjC.import('AppKit')
+const primaryH = $.NSScreen.screens.objectAtIndex(0).frame.size.height
+const v = $.NSScreen.mainScreen.visibleFrame
+const w = Math.round(v.size.width * 0.7), h = Math.round(v.size.height * 0.7)
+const x = Math.round(v.origin.x + (v.size.width - w) / 2)
+const y = Math.round(primaryH - v.origin.y - v.size.height + (v.size.height - h) / 2)
+const win = Application('System Events').processes.byName('ghostty').windows[0]
+for (let i = 0; i < 10; i++) {
+  win.size = [w, h]
+  win.position = [x, y]
+  delay(0.1)
+  const s = win.size(), p = win.position()
+  if (Math.abs(s[0] - w) < 20 && Math.abs(s[1] - h) < 20 && Math.abs(p[0] - x) < 20) break
+}
+JXA
