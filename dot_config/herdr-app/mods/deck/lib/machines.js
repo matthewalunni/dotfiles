@@ -1,6 +1,8 @@
 // Parse `hc machine ls --json`. Real output with no machines: {"machines":[]}.
 // Entry fields are not observable on this host, so be tolerant of name/online/agents spellings.
 
+import { machineOf } from "./sidebar.js";
+
 /** @returns {{name:string, online:boolean, agents:number}[]} */
 export function parseMachines(stdout, code) {
   if (code !== 0 || !String(stdout ?? "").trim()) return [];
@@ -26,9 +28,8 @@ export function parseMachines(stdout, code) {
 export function agentCounts(list) {
   const out = new Map();
   for (const a of Array.isArray(list) ? list : []) {
-    const s = String(a?.address ?? "");
-    const i = s.indexOf("/");
-    if (i > 0) out.set(s.slice(0, i), (out.get(s.slice(0, i)) ?? 0) + 1);
+    const m = machineOf(a?.address);
+    if (m) out.set(m, (out.get(m) ?? 0) + 1);
   }
   return out;
 }

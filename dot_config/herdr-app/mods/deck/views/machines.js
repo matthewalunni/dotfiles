@@ -15,9 +15,9 @@ function machineList() {
   return withAgentCounts(list, agents());
 }
 
-// This view is a retained child (main.js mounts it with cx.new), and Herdr's
-// shared-state and agents redraws reach only the mod's root, so without this a
-// machine coming back stayed "offline". Redraw when what the panel shows changed.
+// This view is a retained child (main.js mounts it with cx.new), and a shared-state
+// change doesn't redraw a retained child unless someone notifies it, so a machine
+// coming back stayed "offline". Redraw whenever what the panel would show changed.
 const CHECK_MS = 1000;
 
 const addMachine = () => run("mod.open", { name: "machine-add" });
