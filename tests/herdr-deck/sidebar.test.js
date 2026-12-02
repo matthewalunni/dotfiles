@@ -197,7 +197,7 @@ test("needsCount and needsList agree: a blocked lane with no ask counts once, an
 
 test("dropping a solo space on a team labels each of its agents a lane, named by tab (title when the tab is unnamed)", async () => {
   const { dropPlan, labelArgs } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
-  const terms = [term("mini/t5", "spPrint", "Print shop / Listings", { title: "Etsy listings" }), term("mini/t6", "spPrint", "Print shop / 2", { title: "Shipping" })];
+  const terms = [...TERMS, term("mini/t5", "spPrint", "Print shop / Listings", { title: "Etsy listings" }), term("mini/t6", "spPrint", "Print shop / 2", { title: "Shipping" })];
   const model = { teams: [], spaces: [{ id: "mini/spPrint", name: "Print shop", machine: "mini", agents: [{ address: "mini/t5" }, { address: "mini/t6" }] }, { id: "spEmpty", name: "scratch", machine: null, agents: [] }] };
   const plan = dropPlan(model, terms, { kind: "space", id: "mini/spPrint" }, { kind: "team", slug: "first-dollar-race" });
   assert.equal(plan.confirm, null);
@@ -251,8 +251,9 @@ test("a lane dropped on its own team does nothing; on another team it moves ther
   const { dropPlan, labelArgs } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
   const m = buildSidebar({ spaces: SPACES, terminals: TERMS });
   const lane = { kind: "lane", address: "t6z", team: "first-dollar-race" };
-  assert.equal(dropPlan(m, TERMS, lane, { kind: "team", slug: "first-dollar-race" }), null);
-  assert.deepEqual(dropPlan(m, TERMS, lane, { kind: "team", slug: "side-bets" }).changes.map(labelArgs), [["label", "t6z", "deck.team=side-bets", "deck.role=lane", "deck.lane=vimos"]]);
+  const terms = [...TERMS, term("t8s", "spChains", "chains / 3", {}, { "deck.team": "side-bets", "deck.role": "lane" })];
+  assert.equal(dropPlan(m, terms, lane, { kind: "team", slug: "first-dollar-race" }), null);
+  assert.deepEqual(dropPlan(m, terms, lane, { kind: "team", slug: "side-bets" }).changes.map(labelArgs), [["label", "t6z", "deck.team=side-bets", "deck.role=lane", "deck.lane=vimos"]]);
 });
 
 test("taking the orchestrator out of its team always asks first", async () => {
@@ -262,9 +263,21 @@ test("taking the orchestrator out of its team always asks first", async () => {
   const out = dropPlan(m, TERMS, orch, { kind: "spaces" });
   assert.match(out.confirm, /orchestrator out of First dollar race/);
   assert.deepEqual(out.changes.map(labelArgs), [["label", "dev/t1n", "deck.team=", "deck.role=", "deck.lane="]]);
-  const moved = dropPlan(m, TERMS, orch, { kind: "team", slug: "side-bets" });
+  const terms = [...TERMS, term("t8s", "spChains", "chains / 3", {}, { "deck.team": "side-bets", "deck.role": "lane" })];
+  const moved = dropPlan(m, terms, orch, { kind: "team", slug: "side-bets" });
   assert.ok(moved.confirm);
   assert.equal(dropPlan(m, TERMS, orch, { kind: "team", slug: "first-dollar-race" }), null);
+});
+
+test("only labelled teams take drops, and only labelled lanes can leave (teams made from space names have neither)", async () => {
+  const { dropPlan } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const unlabelled = [term("t1", "spA", "chezmoi / 1", { title: "Mac mini" }), term("t2", "spB", "chezmoi / 1", { title: "Sidebar" })];
+  const model = { teams: [{ slug: "chezmoi", name: "chezmoi", orchestrator: null, lanes: [{ address: "t1" }, { address: "t2" }] }], spaces: [{ id: "spC", name: "chains", agents: [{ address: "t3f" }] }] };
+  const terms = [...TERMS, ...unlabelled];
+  assert.equal(dropPlan(model, terms, { kind: "lane", address: "t1", team: "chezmoi" }, { kind: "spaces" }), null);
+  assert.equal(dropPlan(model, terms, { kind: "space", id: "spC" }, { kind: "team", slug: "chezmoi" }), null);
+  // An unlabelled lane can still join a labelled team.
+  assert.equal(dropPlan(model, terms, { kind: "lane", address: "t1", team: "chezmoi" }, { kind: "team", slug: "first-dollar-race" }).changes[0].labels["deck.team"], "first-dollar-race");
 });
 
 test("filterByMachine drops an orchestrator on another machine, so the team row opens a local lane", async () => {

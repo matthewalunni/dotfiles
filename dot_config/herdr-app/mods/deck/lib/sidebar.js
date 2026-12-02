@@ -343,12 +343,16 @@ export function labelArgs(change) {
  */
 export function dropPlan(model, terminals, drag, target) {
   if (!drag || !target) return null;
-  const byAddress = new Map((Array.isArray(terminals) ? terminals : []).map((t) => [t.address, t]));
+  const all = Array.isArray(terminals) ? terminals : [];
+  const byAddress = new Map(all.map((t) => [t.address, t]));
+  // Only teams some terminal is labelled into take drops, and only a labelled
+  // terminal can leave one: a team grouped some other way has no labels to change.
+  const labelled = (address) => Boolean(byAddress.get(address)?.labels?.[TEAM]);
   const join = (slug, addresses) => addresses.map((a) => ({ terminal: a, labels: joinLabels(slug, byAddress.get(a) ?? { address: a }) }));
   const team = target.kind === "team" ? model.teams.find((t) => t.slug === target.slug) : null;
   const teamName = team?.name ?? titleOf(target.slug);
   if (target.kind === "team") {
-    if (!target.slug) return null;
+    if (!target.slug || !all.some((t) => t.labels?.[TEAM] === target.slug)) return null;
     if (drag.kind === "space") {
       const s = model.spaces.find((x) => x.id === drag.id);
       const addresses = (s?.agents ?? []).map((a) => a.address);
@@ -363,6 +367,7 @@ export function dropPlan(model, terminals, drag, target) {
     return null;
   }
   if (target.kind === "spaces") {
+    if (!labelled(drag.address)) return null;
     if (drag.kind === "lane") return { changes: [{ terminal: drag.address, labels: leaveLabels() }], confirm: null, summary: `Left ${titleOf(drag.team)}` };
     if (drag.kind === "orchestrator") {
       return { changes: [{ terminal: drag.address, labels: leaveLabels() }], confirm: `Take the orchestrator out of ${titleOf(drag.team)}? The team loses its asks queue.`, summary: `Orchestrator left ${titleOf(drag.team)}` };

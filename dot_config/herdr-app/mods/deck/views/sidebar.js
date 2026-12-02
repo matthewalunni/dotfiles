@@ -52,7 +52,7 @@ const focusTerminal = (address) => address && run("agent.focus", { terminal: add
 // { kind: "spaces" }), `x`/`y` the pointer in the sidebar, `moved` stops the
 // click that ends a drag. Leaving the sidebar cancels.
 const DRAG_PX = 5;
-const dnd = { press: null, drag: null, x: 0, y: 0, over: null, moved: false };
+const dnd = { press: null, drag: null, x: 0, y: 0, over: null, onLine: false, moved: false };
 const endDrag = () => Object.assign(dnd, { press: null, drag: null, over: null });
 const sameDrag = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.address ?? a.id) === (b.address ?? b.id);
 const dropKey = (t) => (t ? (t.kind === "team" ? "team:" + t.slug : t.kind) : null);
@@ -717,6 +717,7 @@ export default class SidebarView extends View {
         })
         .on_mouse_move((_e, cx) => {
           if (!dnd.drag) return;
+          dnd.onLine = true;
           const was = dropKey(dnd.over);
           dnd.over = line.drop ?? null;
           if (dropKey(dnd.over) !== was) cx.notify();
@@ -829,6 +830,9 @@ export default class SidebarView extends View {
           dnd.drag = dnd.press.drag;
           dnd.moved = true;
         }
+        // Lines handle the move first (bubbling): off every line (header, chips, footer) there is no target.
+        if (!dnd.onLine) dnd.over = null;
+        dnd.onLine = false;
         dnd.x = e.local_position.x;
         dnd.y = e.local_position.y;
         cx.notify();
@@ -871,8 +875,8 @@ export default class SidebarView extends View {
         el.child(
           div()
             .absolute()
-            // Kept inside the sidebar (it clips): near the pointer, but never past its right edge.
-            .left(Math.min(dnd.x + 12, 24))
+            // A fixed inset, not the pointer's x: the sidebar is narrow and clips anything past its edge.
+            .left(24)
             .top(dnd.y + 14)
             .max_w(200)
             .px(10)
