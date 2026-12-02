@@ -1,6 +1,8 @@
 // Parse `hc machine ls --json`. Real output with no machines: {"machines":[]}.
 // Entry fields are not observable on this host, so be tolerant of name/online/agents spellings.
 
+import { machineOf } from "./sidebar.js";
+
 /** @returns {{name:string, online:boolean, agents:number}[]} */
 export function parseMachines(stdout, code) {
   if (code !== 0 || !String(stdout ?? "").trim()) return [];
@@ -16,4 +18,24 @@ export function parseMachines(stdout, code) {
     const a = m.agents ?? m.terminals ?? m.agent_count ?? 0;
     return { name, online, agents: Array.isArray(a) ? a.length : Number(a) || 0 };
   }).filter((m) => m.name);
+}
+
+/**
+ * Live agents per machine, from their addresses ("dev/t1n" -> "dev"); this computer's are skipped.
+ * `hc machine ls` reports no count, so this is where the panel's numbers come from.
+ * @returns {Map<string, number>}
+ */
+export function agentCounts(list) {
+  const out = new Map();
+  for (const a of Array.isArray(list) ? list : []) {
+    const m = machineOf(a?.address);
+    if (m) out.set(m, (out.get(m) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** The machine rows with `agents` replaced by the live count. */
+export function withAgentCounts(machines, list) {
+  const counts = agentCounts(list);
+  return machines.map((m) => ({ ...m, agents: counts.get(m.name) ?? 0 }));
 }

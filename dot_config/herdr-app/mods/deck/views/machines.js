@@ -3,15 +3,22 @@
 // Styled like the shipped spaces/agents sidebar blocks it sits between.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, run, spaces } from "herdr";
+import { shared, run, spaces, agents } from "herdr";
 import { MACHINES_KEY } from "../data.js";
 import { tokens } from "./ui.js";
+import { withAgentCounts } from "../lib/machines.js";
 
-/** @returns {{name: string, online: boolean, agents: number}[]} */
+/** @returns {{name: string, online: boolean, agents: number}[]} with agents counted live */
 function machineList() {
   const m = shared(MACHINES_KEY);
-  return Array.isArray(m) ? m.filter((x) => x && typeof x.name === "string" && x.name) : [];
+  const list = Array.isArray(m) ? m.filter((x) => x && typeof x.name === "string" && x.name) : [];
+  return withAgentCounts(list, agents());
 }
+
+// This view is a retained child (main.js mounts it with cx.new), and a shared-state
+// change doesn't redraw a retained child unless someone notifies it, so a machine
+// coming back stayed "offline". Redraw whenever what the panel would show changed.
+const CHECK_MS = 1000;
 
 const addMachine = () => run("mod.open", { name: "machine-add" });
 
@@ -23,7 +30,12 @@ function openMachine(name) {
 }
 
 export default class MachinesView extends View {
-  init() {}
+  init(_p, cx) {
+    this.shown = null;
+    cx.timer.every(CHECK_MS, (cx) => {
+      if (JSON.stringify(machineList()) !== this.shown) cx.notify();
+    });
+  }
 
   /** The dashed "+ Add machine" row; with `note`, a second muted line. */
   addRow(note) {
@@ -55,6 +67,7 @@ export default class MachinesView extends View {
   render() {
     const k = tokens();
     const list = machineList();
+    this.shown = JSON.stringify(list);
     const root = v_flex().size_full().min_h(0).bg(k.chrome).text_size(13);
 
     if (!list.length) {

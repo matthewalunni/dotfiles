@@ -92,12 +92,13 @@ const laneKey = (s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 /**
  * @typedef {{ address: string, name: string, status: string|null, msg: string, machine: string|null, asks: number, urgent: boolean, waits: boolean }} Row
  * @typedef {{ slug: string, name: string, orchestrator: Row|null, lanes: Row[], asks: number, urgent: boolean, minutes: number, working: number, askCmd: string|null }} Team
- * @typedef {{ id: string, name: string, machine: string|null, agents: Row[] }} Space
+ * @typedef {{ id: string, name: string, machine: string|null, project: string, projectName: string, agents: Row[] }} Space
  */
 
 /**
  * The sidebar: teams first (in the order their first terminal appears), then
- * every space that holds a solo agent or no team terminal at all, in spaces() order.
+ * every space that holds a solo agent or no team terminal at all, in spaces()
+ * order except that spaces sharing a name (on one machine) are moved together.
  * @param {{ spaces: any[], terminals: any[], asks?: Record<string, ReturnType<typeof parseQueue>> }} input
  * @returns {{ teams: Team[], spaces: Space[] }}
  */
@@ -149,13 +150,50 @@ export function buildSidebar({ spaces, terminals, asks = {} }) {
     }
   }
 
-  const spacesOut = [];
+  // Spaces with the same name (unnamed ones take their repo's) sit together, where the first one was.
+  const byProject = new Map();
   for (const s of sp) {
     const agents = solo.get(s.id) ?? [];
     if (!agents.length && teamSpaces.has(s.id)) continue;
-    spacesOut.push({ id: s.id, name: s.name, machine: s.machine ?? null, agents });
+    const key = `${s.machine ?? ""}:${String(s.name ?? "").trim().toLowerCase()}`;
+    if (!byProject.has(key)) byProject.set(key, []);
+    byProject.get(key).push({ id: s.id, name: s.name, machine: s.machine ?? null, project: key, projectName: s.name, agents });
   }
-  return { teams: [...teams.values()], spaces: spacesOut };
+
+  // A space name with two or more agents is a team too: no orchestrator (its row
+  // opens the first agent), every agent a lane. Its spaces leave the space list.
+  const spaceTeams = [];
+  const spacesOut = [];
+  for (const group of byProject.values()) {
+    const agents = group.flatMap((s) => s.agents);
+    if (agents.length < 2) {
+      spacesOut.push(...group);
+      continue;
+    }
+    const { name, machine } = group[0];
+    const slug = machine ? `${name} · ${machine}` : String(name);
+    if (teams.has(slug)) {
+      spacesOut.push(...group);
+      continue;
+    }
+    spaceTeams.push({ slug, name: String(name), orchestrator: null, lanes: agents, asks: 0, urgent: false, minutes: 0, working: agents.filter((a) => a.status === "working").length, askCmd: null });
+  }
+  return { teams: [...teams.values(), ...spaceTeams], spaces: spacesOut };
+}
+
+/**
+ * Consecutive spaces of one project, in model order (buildSidebar keeps them adjacent).
+ * @param {Space[]} spaces @returns {{ key: string, name: string, machine: string|null, spaces: Space[] }[]}
+ */
+export function projectGroups(spaces) {
+  const out = [];
+  for (const s of spaces) {
+    const last = out[out.length - 1];
+    const key = s.project ?? `space:${s.id}`;
+    if (last && last.key === key) last.spaces.push(s);
+    else out.push({ key, name: s.projectName ?? s.name, machine: s.machine ?? null, spaces: [s] });
+  }
+  return out;
 }
 
 /** Every terminal the sidebar lists, top to bottom (agent.next walks this order). */
