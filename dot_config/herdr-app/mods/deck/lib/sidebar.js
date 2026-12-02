@@ -349,11 +349,13 @@ export function dropPlan(model, terminals, drag, target) {
   const labelled = (address) => Boolean(byAddress.get(address)?.labels?.[TEAM]);
   const team = target.kind === "team" ? model.teams.find((t) => t.slug === target.slug) : null;
   const teamName = team?.name ?? titleOf(target.slug);
-  // A team nobody is labelled into (one grouped by space name) becomes a labelled
-  // one on its first drop: its members are labelled along with the newcomers, so
-  // the group stays whole instead of a one-lane team splitting off it.
+  // A team grouped some other way (by space name) becomes a labelled one on its
+  // first drop: every member not yet labelled into it is labelled along with the
+  // newcomers, so the group stays whole instead of a one-lane team splitting off.
+  // (Per member, not "does any terminal carry the slug": a finished shell can keep
+  // an old label the sidebar ignores.) A labelled team's members already carry it.
   const unlabelled = target.kind === "team" && !all.some((t) => t.labels?.[TEAM] === target.slug);
-  const members = unlabelled && team ? [team.orchestrator, ...team.lanes].filter(Boolean).map((r) => r.address) : [];
+  const members = team ? [team.orchestrator, ...team.lanes].filter(Boolean).map((r) => r.address).filter((a) => byAddress.get(a)?.labels?.[TEAM] !== target.slug) : [];
   const join = (slug, addresses) =>
     [...new Set([...members, ...addresses])].map((a) => ({ terminal: a, labels: joinLabels(slug, byAddress.get(a) ?? { address: a }) }));
   if (target.kind === "team") {

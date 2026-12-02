@@ -288,6 +288,19 @@ test("a drop on a team grouped by space name labels the whole group, so it stays
   assert.equal(dropPlan(model, terms, { kind: "agent", address: "t84" }, { kind: "team", slug: "nowhere" }), null);
 });
 
+test("a leftover label on a finished terminal doesn't stop the group's members being labelled with the newcomer", async () => {
+  const { dropPlan } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  // t0 is an exited agent's shell that kept deck.team=chezmoi from an earlier drop; the sidebar ignores it.
+  const stale = { ...term("t0", "spA", "chezmoi / 2", { agent: false, status: null }, { "deck.team": "chezmoi", "deck.role": "lane" }), state: "exited" };
+  const terms = [...TERMS, stale, term("t1", "spA", "chezmoi / 1", { title: "Mac mini" }), term("t2", "spB", "chezmoi / 1", { title: "Sidebar" }), term("t84", "spC", "Deck drag teams / 1", { title: "Deck chat" })];
+  const model = { teams: [{ slug: "chezmoi", name: "chezmoi", orchestrator: null, lanes: [{ address: "t1" }, { address: "t2" }] }], spaces: [{ id: "spC", name: "Deck drag teams", agents: [{ address: "t84" }] }] };
+  const plan = dropPlan(model, terms, { kind: "agent", address: "t84" }, { kind: "team", slug: "chezmoi" });
+  assert.deepEqual(plan.changes.map((c) => c.terminal), ["t1", "t2", "t84"]);
+  // A labelled team's lanes already carry the label: only the newcomer changes.
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS });
+  assert.deepEqual(dropPlan(m, TERMS, { kind: "agent", address: "t3f" }, { kind: "team", slug: "first-dollar-race" }).changes.map((c) => c.terminal), ["t3f"]);
+});
+
 test("a lane of a team grouped by space name has no labels to clear, so dropping it among the spaces does nothing", async () => {
   const { dropPlan } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
   const unlabelled = [term("t1", "spA", "chezmoi / 1", { title: "Mac mini" })];
