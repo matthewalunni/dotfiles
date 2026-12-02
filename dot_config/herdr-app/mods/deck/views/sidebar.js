@@ -11,9 +11,10 @@
 // gutter (5j, gg, G, ]n, za, / ...). Enter opens; esc gives the keyboard back.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, terminals, focused, run, exec, setAgentOrder, shared, setShared, window } from "herdr";
+import { spaces, terminals, focused, run, exec, notify, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
+import { dropPlan, labelArgs } from "../lib/sidebar.js";
 import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
@@ -43,6 +44,18 @@ function loadFolds() {
 }
 
 const focusTerminal = (address) => address && run("agent.focus", { terminal: address });
+
+// Drag state, as on the board (views/board.js): a press on a row that can move
+// (a solo space, an agent, a lane, a team's orchestrator) arms it; it becomes a
+// drag once the pointer moves DRAG_PX, so a plain click still opens the row.
+// `over` is the drop target under the pointer ({ kind: "team", slug } or
+// { kind: "spaces" }), `x`/`y` the pointer in the sidebar, `moved` stops the
+// click that ends a drag. Leaving the sidebar cancels.
+const DRAG_PX = 5;
+const dnd = { press: null, drag: null, x: 0, y: 0, over: null, moved: false };
+const endDrag = () => Object.assign(dnd, { press: null, drag: null, over: null });
+const sameDrag = (a, b) => Boolean(a && b) && a.kind === b.kind && (a.address ?? a.id) === (b.address ?? b.id);
+const dropKey = (t) => (t ? (t.kind === "team" ? "team:" + t.slug : t.kind) : null);
 
 export default class SidebarView extends View {
   init(_p, cx) {
@@ -335,6 +348,7 @@ export default class SidebarView extends View {
       .when(!on, (el) => el.hover((s) => s.bg(k.hair)))
       .on_click((_e, cx) => {
         cx.stop_propagation();
+        if (dnd.moved) return;
         onClick(cx);
       });
   }
@@ -378,6 +392,7 @@ export default class SidebarView extends View {
       .text_color(k.text)
       .on_click((_e, cx) => {
         cx.stop_propagation();
+        if (dnd.moved) return;
         onClick(cx);
       })
       .child(icon(open ? "tri-down" : "tri").flex_none().w(10).h(10).text_color(k.muted))
@@ -388,6 +403,66 @@ export default class SidebarView extends View {
   /** A footer key hint. */
   hint(k, keys, what) {
     return h_flex().flex_none().gap(4).child(div().font_family(MONO).text_color(k.text).child(keys)).child(what);
+  }
+
+  // ---------- drop ----------
+
+  /** Sets the plan's labels with `hc label`, one terminal at a time (remote ones by their machine/ address). */
+  applyDrop(plan, cx) {
+    cx.spawn(async (cx) => {
+      const failed = [];
+      for (const c of plan.changes) {
+        try {
+          // ~/.local/bin is where hc lives; the app's PATH may not have it.
+          const r = await exec("sh", ["-c", 'PATH="$HOME/.local/bin:$PATH"; exec hc "$@"', "hc", ...labelArgs(c)], { timeout: ASK_TIMEOUT });
+          if (r.code !== 0) failed.push(`${c.terminal}: ${(r.stderr || r.stdout || "exit " + r.code).trim()}`);
+        } catch (e) {
+          failed.push(`${c.terminal}: ${String(e?.message ?? e)}`);
+        }
+      }
+      if (failed.length) notify({ title: "Couldn't move it", body: failed.join("\n"), level: "error" });
+      else notify({ title: plan.summary, level: "success" });
+      cx.notify();
+    });
+  }
+
+  /** The question an orchestrator's drop waits on: go ahead or leave it where it is. */
+  confirmBar(k, cx) {
+    const plan = this.confirmDrop;
+    const btn = (id, text, primary, fn) =>
+      div()
+        .id(id)
+        .flex_none()
+        .px(10)
+        .h(24)
+        .flex()
+        .items_center()
+        .rounded(6)
+        .cursor_pointer()
+        .text_size(12)
+        .font_weight(primary ? 700 : 500)
+        .when(primary, (el) => el.bg(k.fail).text_color("#ffffff"))
+        .when(!primary, (el) => el.border_1().border_color(k.line).text_color(k.text).hover((s) => s.bg(k.hair)))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.confirmDrop = null;
+          fn?.(cx);
+          cx.notify();
+        })
+        .child(text);
+    return v_flex()
+      .id("sb-confirm-drop")
+      .flex_none()
+      .mx(12)
+      .mb(8)
+      .p(10)
+      .gap(8)
+      .rounded(8)
+      .border_1()
+      .border_color(k.hold)
+      .bg(k.raised)
+      .child(div().text_size(12.5).text_color(k.strong).child(plan.confirm))
+      .child(h_flex().gap(8).child(btn("sb-confirm-yes", "Move it", true, (cx) => this.applyDrop(plan, cx))).child(btn("sb-confirm-no", "Cancel", false)));
   }
 
   // ---------- render ----------
@@ -471,7 +546,7 @@ export default class SidebarView extends View {
           const loud = t.asks > 0 || Boolean(t.orchestrator?.waits);
           if (lead) visible.push(lead.address);
           const teamAt = add(
-            { kind: "team", address: lead?.address, space: lead?.space, tab: lead?.tab, waits: loud, working: lead?.status === "working", match: Boolean(q) && hit(t.slug), open: () => focusTerminal(lead?.address) },
+            { kind: "team", drop: { kind: "team", slug: t.slug }, drag: t.orchestrator ? { kind: "orchestrator", address: t.orchestrator.address, team: t.slug, name: `${t.name} orchestrator` } : null, address: lead?.address, space: lead?.space, tab: lead?.tab, waits: loud, working: lead?.status === "working", match: Boolean(q) && hit(t.slug), open: () => focusTerminal(lead?.address) },
             this.row("sb-team-" + t.slug, k, on, () => focusTerminal(lead?.address))
               .child(div().flex_none().w(16).text_center().text_size(16).text_color(on ? k.bg : k.muted).child("#"))
               .child(this.label(k, { name: t.slug }, on, loud, 14, loud ? 800 : 500))
@@ -486,7 +561,7 @@ export default class SidebarView extends View {
           const busy = lanes.filter((l) => l.status === "working").length;
           const summary = [`${lanes.length} lanes`, !lanesOpen && needing ? `${needing} need you` : null].filter(Boolean).join(" · ");
           add(
-            { kind: "lanes", fold: lanesKey, parent: teamAt, open: (cx) => this.setFold(lanesKey, null, cx) },
+            { kind: "lanes", drop: { kind: "team", slug: t.slug }, fold: lanesKey, parent: teamAt, open: (cx) => this.setFold(lanesKey, null, cx) },
             h_flex()
               .id("sb-lanes-" + t.slug)
               .flex_none()
@@ -501,6 +576,7 @@ export default class SidebarView extends View {
               .hover((s) => s.bg(k.hair))
               .on_click((_e, cx) => {
                 cx.stop_propagation();
+                if (dnd.moved) return;
                 this.toggle(lanesKey, false, cx);
               })
               .child(icon(lanesOpen ? "tri-down" : "tri").flex_none().w(9).h(9).text_color(k.muted))
@@ -512,7 +588,7 @@ export default class SidebarView extends View {
             const lon = sameTerminal(f, l.address);
             visible.push(l.address);
             add(
-              { kind: "lane", address: l.address, space: l.space, tab: l.tab, parent: teamAt, waits: l.waits, working: l.status === "working", match: Boolean(q) && hit(l.name), open: () => focusTerminal(l.address) },
+              { kind: "lane", drop: { kind: "team", slug: t.slug }, drag: { kind: "lane", address: l.address, team: t.slug, name: l.name }, address: l.address, space: l.space, tab: l.tab, parent: teamAt, waits: l.waits, working: l.status === "working", match: Boolean(q) && hit(l.name), open: () => focusTerminal(l.address) },
               this.row("sb-lane-" + l.address, k, lon, () => focusTerminal(l.address))
                 .h(26)
                 .pl(34)
@@ -534,7 +610,7 @@ export default class SidebarView extends View {
       const open = isOpen(key, true);
       const waiting = agents.filter((a) => a.waits).length;
       const headAt = add(
-        { kind: "space", fold: key, open: (cx) => this.setFold(key, null, cx) },
+        { kind: "space", drop: { kind: "spaces" }, drag: s.agents.length ? { kind: "space", id: s.id, name: s.name } : null, fold: key, open: (cx) => this.setFold(key, null, cx) },
         this.sectionHead("sb-space-" + s.id, k, s.name, open, (cx) => this.toggle(key, true, cx),
           h_flex()
             .flex_none()
@@ -548,7 +624,7 @@ export default class SidebarView extends View {
       if (!agents.length) {
         const openSpace = () => run("space.select", { id: s.id });
         add(
-          { kind: "open", parent: headAt, space: s.id, open: openSpace },
+          { kind: "open", drop: { kind: "spaces" }, parent: headAt, space: s.id, open: openSpace },
           this.row("sb-open-" + s.id, k, false, openSpace)
             .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair))
             .child(div().flex_1().text_size(13.5).text_color(k.muted).child("no agents · open space")),
@@ -560,7 +636,7 @@ export default class SidebarView extends View {
         visible.push(a.address);
         const ring = on ? k.brand : k.chrome;
         add(
-          { kind: "agent", address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hit(s.name)), open: () => focusTerminal(a.address) },
+          { kind: "agent", drop: { kind: "spaces" }, drag: { kind: "agent", address: a.address, name: a.name }, address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hit(s.name)), open: () => focusTerminal(a.address) },
           this.row("sb-agent-" + a.address, k, on, () => focusTerminal(a.address))
             .child(
               div()
@@ -589,7 +665,7 @@ export default class SidebarView extends View {
     if (!q) {
       const newSpace = () => run("space.new");
       add(
-        { kind: "add", open: newSpace },
+        { kind: "add", drop: { kind: "spaces" }, open: newSpace },
         this.row("sb-add-space", k, false, newSpace)
           .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair).flex().items_center().justify_center().child(icon("plus").w(11).h(11).text_color(k.text)))
           .child(div().flex_1().text_size(13.5).text_color(k.muted).child("Add a space")),
@@ -604,10 +680,24 @@ export default class SidebarView extends View {
     const selected = lines.findIndex((l) => l.address && sameTerminal(f, l.address));
     this.selectedLine = selected >= 0 ? selected : null;
     const ref = vim ? this.vim.cursor : selected >= 0 ? selected : 0;
+    const overKey = dnd.drag ? dropKey(dnd.over) : null;
     const list = entries.map(({ el, gap }, i) => {
       const cur = vim && i === ref;
+      const line = lines[i];
+      const hot = overKey != null && dropKey(line.drop) === overKey;
       return h_flex()
+        .id("sb-line-" + i)
         .w_full()
+        .on_mouse_down("left", (e) => {
+          dnd.moved = false;
+          dnd.press = line.drag ? { drag: line.drag, x: e.position.x, y: e.position.y } : null;
+        })
+        .on_mouse_move((_e, cx) => {
+          if (!dnd.drag) return;
+          const was = dropKey(dnd.over);
+          dnd.over = line.drop ?? null;
+          if (dropKey(dnd.over) !== was) cx.notify();
+        })
         .when(gap > 0, (r) => r.pt(gap))
         .items_center()
         .child(
@@ -627,7 +717,9 @@ export default class SidebarView extends View {
             .min_w(0)
             .rounded(7)
             .border_1()
-            .border_color(cur ? k.brand : k.chrome)
+            .border_color(cur || hot ? k.brand : k.chrome)
+            .when(hot, (r) => r.bg(k.brandWash))
+            .when(Boolean(dnd.drag) && sameDrag(line.drag, dnd.drag), (r) => r.opacity(0.4))
             .child(el),
         );
     });
@@ -701,10 +793,38 @@ export default class SidebarView extends View {
       footer.child(this.hint(k, "⌘K", "vim keys")).child(this.hint(k, "⌥↑↓", "next")).child(this.hint(k, "⌥⇧↑↓", "needs you"));
     }
 
+    const target = dnd.drag ? dropPlan(all, terminals(), dnd.drag, dnd.over) : null;
     return v_flex()
       .id("sb-root")
       .track_focus(this.handle)
       .on_key_down((e, cx) => this.onKey(e, cx))
+      .relative()
+      .on_mouse_move((e, cx) => {
+        if (!dnd.press) return;
+        if (!dnd.drag) {
+          if (Math.hypot(e.position.x - dnd.press.x, e.position.y - dnd.press.y) < DRAG_PX) return;
+          dnd.drag = dnd.press.drag;
+          dnd.moved = true;
+        }
+        dnd.x = e.local_position.x;
+        dnd.y = e.local_position.y;
+        cx.notify();
+      })
+      // Leaving the sidebar cancels the drag (the release would happen out of reach).
+      .on_hover((h, cx) => {
+        if (h || !dnd.press) return;
+        endDrag();
+        cx.notify();
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const { drag, over } = dnd;
+        endDrag();
+        if (!drag) return;
+        const plan = dropPlan(this.model(), terminals(), drag, over);
+        if (plan?.confirm) this.confirmDrop = plan;
+        else if (plan) this.applyDrop(plan, cx);
+        cx.notify();
+      })
       .size_full()
       .min_h(0)
       .bg(k.chrome)
@@ -721,7 +841,29 @@ export default class SidebarView extends View {
           .child(div().flex_1()),
       )
       .child(h_flex().flex_none().flex_wrap().px(12).pb(8).gap(6).children(chips))
+      .when(Boolean(this.confirmDrop), (el) => el.child(this.confirmBar(k, cx)))
       .child(v_flex().id("sb-list").flex_1().min_h(0).px(8).pb(12).gap(1).overflow_y_scrollbar().track_scroll(this.scroll).children(list))
-      .child(footer);
+      .child(footer)
+      .when(Boolean(dnd.drag), (el) =>
+        el.child(
+          div()
+            .absolute()
+            // Kept inside the sidebar (it clips): near the pointer, but never past its right edge.
+            .left(Math.min(dnd.x + 12, 24))
+            .top(dnd.y + 14)
+            .max_w(200)
+            .px(10)
+            .py(6)
+            .rounded(8)
+            .bg(k.raised)
+            .border_1()
+            .border_color(target ? k.brand : k.line)
+            .shadow_lg()
+            .text_size(12.5)
+            .text_color(k.strong)
+            .truncate()
+            .child(target ? target.summary : String(dnd.drag.name ?? "")),
+        ),
+      );
   }
 }

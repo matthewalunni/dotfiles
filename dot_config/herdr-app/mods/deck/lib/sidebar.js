@@ -300,3 +300,73 @@ export function chatCommand(cmd) {
   const m = /^chat:(next|prev)(-needs)?$/.exec(String(cmd ?? "").trim());
   return m ? { dir: m[1] === "next" ? 1 : -1, needs: Boolean(m[2]) } : null;
 }
+
+// ---------- drag and drop (views/sidebar.js) ----------
+// A drag carries what was picked up:
+//   { kind: "space", id }                  a solo space: all its agents
+//   { kind: "agent", address }             one solo agent
+//   { kind: "lane", address, team }        a team's lane
+//   { kind: "orchestrator", address, team }
+// and lands on { kind: "team", slug } (a team's row or one of its lanes) or
+// { kind: "spaces" } (any solo space row). Labels are the source of truth, so a
+// drop only changes deck.* labels; buildSidebar regroups from them.
+
+/** A lane's name for a terminal joining a team: its tab's name, or its title when the tab is unnamed ("1"). */
+export function laneNameOf(t) {
+  const tab = tabOf(t);
+  if (tab && !/^\d+$/.test(tab)) return tab;
+  return String(t?.title ?? "").trim() || tab || String(t?.address ?? "");
+}
+
+/** The labels that put a terminal in a team as a lane. */
+export function joinLabels(slug, t) {
+  return { [TEAM]: slug, [ROLE]: "lane", [LANE]: laneNameOf(t) };
+}
+
+/** The labels that take a terminal out of its team (an empty value clears a label). */
+export function leaveLabels() {
+  return { [TEAM]: "", [ROLE]: "", [LANE]: "" };
+}
+
+/** `hc` arguments that apply one label change: ["label", "dev/t1v", "deck.team=…", …]. */
+export function labelArgs(change) {
+  return ["label", change.terminal, ...Object.entries(change.labels).map(([k, v]) => `${k}=${v}`)];
+}
+
+/**
+ * What dropping `drag` on `target` does: the label changes (one per terminal,
+ * addresses machine-qualified as terminals() gives them) and, when it would take
+ * an orchestrator out of its team, the question to confirm first. Null: nothing to do.
+ * @param {{ teams: Team[], spaces: Space[] }} model  buildSidebar's (unfiltered) model
+ * @param {any[]} terminals  terminals(), for tab names
+ * @returns {{ changes: { terminal: string, labels: Record<string, string> }[], confirm: string|null, summary: string }|null}
+ */
+export function dropPlan(model, terminals, drag, target) {
+  if (!drag || !target) return null;
+  const byAddress = new Map((Array.isArray(terminals) ? terminals : []).map((t) => [t.address, t]));
+  const join = (slug, addresses) => addresses.map((a) => ({ terminal: a, labels: joinLabels(slug, byAddress.get(a) ?? { address: a }) }));
+  const team = target.kind === "team" ? model.teams.find((t) => t.slug === target.slug) : null;
+  const teamName = team?.name ?? titleOf(target.slug);
+  if (target.kind === "team") {
+    if (!target.slug) return null;
+    if (drag.kind === "space") {
+      const s = model.spaces.find((x) => x.id === drag.id);
+      const addresses = (s?.agents ?? []).map((a) => a.address);
+      if (!addresses.length) return null;
+      return { changes: join(target.slug, addresses), confirm: null, summary: `${s.name} joined ${teamName}` };
+    }
+    if (drag.team === target.slug) return null;
+    if (drag.kind === "agent" || drag.kind === "lane") return { changes: join(target.slug, [drag.address]), confirm: null, summary: `Moved to ${teamName}` };
+    if (drag.kind === "orchestrator") {
+      return { changes: join(target.slug, [drag.address]), confirm: `Move ${titleOf(drag.team)}'s orchestrator into ${teamName} as a lane?`, summary: `Orchestrator moved to ${teamName}` };
+    }
+    return null;
+  }
+  if (target.kind === "spaces") {
+    if (drag.kind === "lane") return { changes: [{ terminal: drag.address, labels: leaveLabels() }], confirm: null, summary: `Left ${titleOf(drag.team)}` };
+    if (drag.kind === "orchestrator") {
+      return { changes: [{ terminal: drag.address, labels: leaveLabels() }], confirm: `Take the orchestrator out of ${titleOf(drag.team)}? The team loses its asks queue.`, summary: `Orchestrator left ${titleOf(drag.team)}` };
+    }
+  }
+  return null;
+}
