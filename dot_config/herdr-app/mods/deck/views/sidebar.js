@@ -831,6 +831,14 @@ export default class SidebarView extends View {
       .relative()
       .on_mouse_move((e, cx) => {
         if (!dnd.press) return;
+        // A press whose release we never saw (the row it was on re-rendered, or the
+        // button came up elsewhere) must not turn into a drag on a plain hover.
+        if (e.pressed_button !== "left") {
+          const was = dnd.drag;
+          endDrag();
+          if (was) cx.notify();
+          return;
+        }
         if (!dnd.drag) {
           if (Math.hypot(e.position.x - dnd.press.x, e.position.y - dnd.press.y) < DRAG_PX) return;
           dnd.drag = dnd.press.drag;
