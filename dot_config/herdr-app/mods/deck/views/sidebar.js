@@ -14,7 +14,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, focused, run, exec, notify, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
-import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
+import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, projectGroups, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
 import { registerFocus } from "./focus.js";
@@ -624,63 +624,69 @@ export default class SidebarView extends View {
       }
     }
 
-    // Solo spaces: sections, agents as DMs
-    for (const s of m.spaces) {
-      const agents = s.agents.filter((a) => hit(s.name) || hit(a.name));
-      if (q && !agents.length) continue;
-      const key = "space:" + s.id;
+    // Solo spaces, one section per project (spaces sharing a repo), agents as DMs
+    for (const g of projectGroups(m.spaces)) {
+      const multi = g.spaces.length > 1;
+      const hitGroup = hit(g.name) || g.spaces.some((s) => hit(s.name));
+      const members = g.spaces.map((s) => ({ s, agents: s.agents.filter((a) => hitGroup || hit(a.name)) }));
+      if (q && !members.some((x) => x.agents.length)) continue;
+      const key = multi ? "project:" + g.key : "space:" + g.spaces[0].id;
       const open = isOpen(key, true);
-      const waiting = agents.filter((a) => a.waits).length;
+      const waiting = members.reduce((n, x) => n + x.agents.filter((a) => a.waits).length, 0);
       const headAt = add(
         { kind: "space", fold: key, open: (cx) => this.setFold(key, null, cx) },
-        this.sectionHead("sb-space-" + s.id, k, s.name, open, (cx) => this.toggle(key, true, cx),
+        this.sectionHead("sb-" + key, k, multi ? g.name : g.spaces[0].name, open, (cx) => this.toggle(key, true, cx),
           h_flex()
             .flex_none()
             .gap(6)
             .items_center()
-            .when(Boolean(s.machine), (el) => el.child(div().text_size(10.5).text_color(k.muted).child(s.machine)))
+            .when(multi, (el) => el.child(div().text_size(10.5).text_color(k.muted).child(`${g.spaces.length} spaces`)))
+            .when(Boolean(g.machine), (el) => el.child(div().text_size(10.5).text_color(k.muted).child(g.machine)))
             .when(!open && waiting > 0, (el) => el.child(this.badge(k, waiting)))),
         10,
       );
       if (!open) continue;
-      if (!agents.length) {
-        const openSpace = () => run("space.select", { id: s.id });
-        add(
-          { kind: "open", parent: headAt, space: s.id, open: openSpace },
-          this.row("sb-open-" + s.id, k, false, openSpace)
-            .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair))
-            .child(div().flex_1().text_size(13.5).text_color(k.muted).child("no agents · open space")),
-        );
-        continue;
-      }
-      for (const a of agents) {
-        const on = sameTerminal(f, a.address);
-        visible.push(a.address);
-        const ring = on ? k.brand : k.chrome;
-        add(
-          { kind: "agent", address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hit(s.name)), open: () => focusTerminal(a.address) },
-          this.row("sb-agent-" + a.address, k, on, () => focusTerminal(a.address))
-            .child(
-              div()
-                .relative()
-                .flex_none()
-                .w(20)
-                .h(20)
-                .rounded(5)
-                .bg(repoColor(s.name, k.repo))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(11)
-                .font_weight(800)
-                .text_color(k.bg)
-                .child(String([...String(a.name)][0] ?? "?").toUpperCase())
-                .child(this.dot(this.statusColor(k, a.status), ring).absolute().right(-3).bottom(-3)),
-            )
-            .child(this.label(k, a, on, a.waits, 14, a.waits ? 700 : 400))
-            .when(a.status === "working", (el) => el.child(this.spinner(k, on)))
-            .when(a.waits, (el) => el.child(this.badge(k, 1))),
-        );
+      for (const { s, agents } of members) {
+        if (!agents.length) {
+          if (q) continue;
+          const openSpace = () => run("space.select", { id: s.id });
+          add(
+            { kind: "open", parent: headAt, space: s.id, open: openSpace },
+            this.row("sb-open-" + s.id, k, false, openSpace)
+              .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair))
+              .child(div().flex_1().text_size(13.5).text_color(k.muted).child(multi ? `${s.name} · no agents` : "no agents · open space")),
+          );
+          continue;
+        }
+        for (const a of agents) {
+          const on = sameTerminal(f, a.address);
+          visible.push(a.address);
+          const ring = on ? k.brand : k.chrome;
+          add(
+            { kind: "agent", address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hitGroup), open: () => focusTerminal(a.address) },
+            this.row("sb-agent-" + a.address, k, on, () => focusTerminal(a.address))
+              .child(
+                div()
+                  .relative()
+                  .flex_none()
+                  .w(20)
+                  .h(20)
+                  .rounded(5)
+                  .bg(repoColor(g.name, k.repo))
+                  .flex()
+                  .items_center()
+                  .justify_center()
+                  .text_size(11)
+                  .font_weight(800)
+                  .text_color(k.bg)
+                  .child(String([...String(a.name)][0] ?? "?").toUpperCase())
+                  .child(this.dot(this.statusColor(k, a.status), ring).absolute().right(-3).bottom(-3)),
+              )
+              .child(this.label(k, a, on, a.waits, 14, a.waits ? 700 : 400))
+              .when(a.status === "working", (el) => el.child(this.spinner(k, on)))
+              .when(a.waits, (el) => el.child(this.badge(k, 1))),
+          );
+        }
       }
     }
 

@@ -13,6 +13,7 @@ const SPACES = [
   { id: "dev/spRace", name: "First Dollar Race", machine: "dev" },
   { id: "spMac", name: "First Dollar Race · Mac", machine: null },
   { id: "spChains", name: "chains", machine: null },
+  { id: "spMaps", name: "maps", machine: null },
   { id: "spEmpty", name: "scratch", machine: null },
 ];
 const TEAM = { "deck.team": "first-dollar-race" };
@@ -23,7 +24,7 @@ const TERMS = [
   term("t6w", "spMac", "First Dollar Race · Mac / Readflow", { status: "working" }, { ...TEAM, "deck.role": "lane" }),
   term("t6z", "spMac", "First Dollar Race · Mac / vimos", {}, { ...TEAM, "deck.role": "lane", "deck.lane": "vimos" }),
   term("t3f", "spChains", "chains / 1", { title: "Train tab redesign", msg: "awaiting your OK" }),
-  term("t9x", "spChains", "chains / 2", { status: "working", title: "Map labels" }),
+  term("t9x", "spMaps", "maps / 1", { status: "working", title: "Map labels" }),
 ];
 const QUEUE = `q12  URGENT templates  [blocker/account]  ~5.0min  open
     [browser handoff] Connect a Gumroad payout method
@@ -62,8 +63,9 @@ test("a team gathers its orchestrator and lanes across machines and takes the or
 
 test("team spaces drop out of the space list; solo spaces keep their agents, empty ones stay", () => {
   const m = buildSidebar({ spaces: SPACES, terminals: TERMS });
-  assert.deepEqual(m.spaces.map((s) => [s.name, s.agents.map((a) => a.name)]), [["chains", ["Train tab redesign", "Map labels"]], ["scratch", []]]);
-  const [done, working] = m.spaces[0].agents;
+  assert.deepEqual(m.spaces.map((s) => [s.name, s.agents.map((a) => a.name)]), [["chains", ["Train tab redesign"]], ["maps", ["Map labels"]], ["scratch", []]]);
+  const [done] = m.spaces[0].agents;
+  const [working] = m.spaces[1].agents;
   assert.equal(done.waits, true);
   assert.equal(working.waits, false);
 });
@@ -131,7 +133,7 @@ test("filterByMachine keeps a team's lanes on that machine, recounts its asks, a
   assert.deepEqual(mac.teams[0].lanes.map((l) => l.name), ["Readflow", "vimos"]);
   assert.equal(mac.teams[0].asks, 1);
   assert.equal(mac.teams[0].working, 1);
-  assert.deepEqual(mac.spaces.map((s) => s.name), ["chains", "scratch"]);
+  assert.deepEqual(mac.spaces.map((s) => s.name), ["chains", "maps", "scratch"]);
   const none = filterByMachine({ teams: [{ ...m.teams[0], orchestrator: null, lanes: [] }], spaces: [] }, "dev");
   assert.deepEqual(none.teams, []);
 });
@@ -317,4 +319,25 @@ test("filterByMachine drops an orchestrator on another machine, so the team row 
   const mac = filterByMachine(m, null);
   assert.equal(mac.teams[0].orchestrator, null);
   assert.equal(filterByMachine(m, "dev").teams[0].orchestrator.address, "dev/t1n");
+});
+
+test("a space name with two or more agents becomes a team; the rest stay spaces, grouped by name", async () => {
+  const { projectGroups } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const spaces = [
+    { id: "a", name: "chezmoi", machine: null },
+    { id: "b", name: "chains", machine: null },
+    { id: "c", name: "chezmoi", machine: null },
+    { id: "d", name: "scratch", machine: null },
+    { id: "e", name: "scratch", machine: null },
+    { id: "f", name: "chezmoi", machine: "dev" },
+  ];
+  const terms = [term("t1", "a", "chezmoi / 1", { title: "Mac mini" }), term("t2", "b", "chains / 1"), term("t3", "c", "chezmoi / 1", { title: "Sidebar", status: "working" })];
+  const m = buildSidebar({ spaces, terminals: terms });
+  assert.deepEqual(m.teams.map((t) => [t.slug, t.orchestrator, t.lanes.map((l) => l.name), t.working]), [["chezmoi", null, ["Mac mini", "Sidebar"], 1]]);
+  assert.deepEqual(m.spaces.map((s) => s.id), ["b", "d", "e", "f"]);
+  assert.deepEqual(projectGroups(m.spaces).map((g) => [g.name, g.machine, g.spaces.map((s) => s.id)]), [
+    ["chains", null, ["b"]], ["scratch", null, ["d", "e"]], ["chezmoi", "dev", ["f"]],
+  ]);
+  assert.deepEqual(agentOrder(m), ["t1", "t3", "t2"]);
+  assert.deepEqual(needsList(m), ["t1", "t2"]);
 });
