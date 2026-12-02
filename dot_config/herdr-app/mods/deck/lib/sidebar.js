@@ -345,14 +345,21 @@ export function dropPlan(model, terminals, drag, target) {
   if (!drag || !target) return null;
   const all = Array.isArray(terminals) ? terminals : [];
   const byAddress = new Map(all.map((t) => [t.address, t]));
-  // Only teams some terminal is labelled into take drops, and only a labelled
-  // terminal can leave one: a team grouped some other way has no labels to change.
+  // Only a labelled terminal can leave a team: one grouped some other way has no labels to clear.
   const labelled = (address) => Boolean(byAddress.get(address)?.labels?.[TEAM]);
-  const join = (slug, addresses) => addresses.map((a) => ({ terminal: a, labels: joinLabels(slug, byAddress.get(a) ?? { address: a }) }));
   const team = target.kind === "team" ? model.teams.find((t) => t.slug === target.slug) : null;
   const teamName = team?.name ?? titleOf(target.slug);
+  // A team grouped some other way (by space name) becomes a labelled one on its
+  // first drop: every member not yet labelled into it is labelled along with the
+  // newcomers, so the group stays whole instead of a one-lane team splitting off.
+  // (Per member, not "does any terminal carry the slug": a finished shell can keep
+  // an old label the sidebar ignores.) A labelled team's members already carry it.
+  const unlabelled = target.kind === "team" && !all.some((t) => t.labels?.[TEAM] === target.slug);
+  const members = team ? [team.orchestrator, ...team.lanes].filter(Boolean).map((r) => r.address).filter((a) => byAddress.get(a)?.labels?.[TEAM] !== target.slug) : [];
+  const join = (slug, addresses) =>
+    [...new Set([...members, ...addresses])].map((a) => ({ terminal: a, labels: joinLabels(slug, byAddress.get(a) ?? { address: a }) }));
   if (target.kind === "team") {
-    if (!target.slug || !all.some((t) => t.labels?.[TEAM] === target.slug)) return null;
+    if (!target.slug || (unlabelled && !team)) return null;
     if (drag.kind === "space") {
       const s = model.spaces.find((x) => x.id === drag.id);
       const addresses = (s?.agents ?? []).map((a) => a.address);
