@@ -195,33 +195,32 @@ test("needsCount and needsList agree: a blocked lane with no ask counts once, an
   assert.equal(needsCount(model), 4); // a: 1, b: 2, unmatched: 1
 });
 
-test("filterByMachine drops an orchestrator on another machine, so the team row opens a local lane", async () => {
-  const { filterByMachine } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
-  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
-  const mac = filterByMachine(m, null);
-  assert.equal(mac.teams[0].orchestrator, null);
-  assert.equal(filterByMachine(m, "dev").teams[0].orchestrator.address, "dev/t1n");
-});
-
 test("dropping a solo space on a team labels each of its agents a lane, named by tab (title when the tab is unnamed)", async () => {
   const { dropPlan, labelArgs } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
-  const terms = [...TERMS, term("mini/t5", "spPrint", "Print shop / Listings", { title: "Etsy listings" }), term("mini/t6", "spPrint", "Print shop / 2", { title: "Shipping" })];
-  const m = buildSidebar({ spaces: [...SPACES, { id: "mini/spPrint", name: "Print shop", machine: "mini" }], terminals: terms });
-  const plan = dropPlan(m, terms, { kind: "space", id: "mini/spPrint" }, { kind: "team", slug: "first-dollar-race" });
+  const terms = [term("mini/t5", "spPrint", "Print shop / Listings", { title: "Etsy listings" }), term("mini/t6", "spPrint", "Print shop / 2", { title: "Shipping" })];
+  const model = { teams: [], spaces: [{ id: "mini/spPrint", name: "Print shop", machine: "mini", agents: [{ address: "mini/t5" }, { address: "mini/t6" }] }, { id: "spEmpty", name: "scratch", machine: null, agents: [] }] };
+  const plan = dropPlan(model, terms, { kind: "space", id: "mini/spPrint" }, { kind: "team", slug: "first-dollar-race" });
   assert.equal(plan.confirm, null);
   assert.deepEqual(plan.changes.map(labelArgs), [
     ["label", "mini/t5", "deck.team=first-dollar-race", "deck.role=lane", "deck.lane=Listings"],
     ["label", "mini/t6", "deck.team=first-dollar-race", "deck.role=lane", "deck.lane=Shipping"],
   ]);
-  // After the labels land, the space's agents are lanes and the space leaves the list.
+  assert.equal(dropPlan(model, terms, { kind: "space", id: "spEmpty" }, { kind: "team", slug: "first-dollar-race" }), null);
+});
+
+test("once a joined space's labels land, its agent is a lane and the space leaves the list", async () => {
+  const { dropPlan } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const spaces = [...SPACES, { id: "mini/spPrint", name: "Print shop", machine: "mini" }];
+  const terms = [...TERMS, term("mini/t5", "spPrint", "Print shop / Listings")];
+  const m = buildSidebar({ spaces, terminals: terms });
+  const plan = dropPlan(m, terms, { kind: "space", id: "mini/spPrint" }, { kind: "team", slug: "first-dollar-race" });
   const relabel = terms.map((t) => {
     const c = plan.changes.find((x) => x.terminal === t.address);
     return c ? { ...t, labels: { ...t.labels, ...c.labels } } : t;
   });
-  const after = buildSidebar({ spaces: [...SPACES, { id: "mini/spPrint", name: "Print shop", machine: "mini" }], terminals: relabel });
-  assert.deepEqual(after.teams[0].lanes.map((l) => l.name), ["templates", "Readflow", "vimos", "Listings", "Shipping"]);
+  const after = buildSidebar({ spaces, terminals: relabel });
+  assert.deepEqual(after.teams[0].lanes.map((l) => l.name), ["templates", "Readflow", "vimos", "Listings"]);
   assert.ok(!after.spaces.some((s) => s.id === "mini/spPrint"));
-  assert.equal(dropPlan(m, terms, { kind: "space", id: "spEmpty" }, { kind: "team", slug: "first-dollar-race" }), null);
 });
 
 test("dropping a solo agent on a team labels just that agent", async () => {
@@ -266,4 +265,12 @@ test("taking the orchestrator out of its team always asks first", async () => {
   const moved = dropPlan(m, TERMS, orch, { kind: "team", slug: "side-bets" });
   assert.ok(moved.confirm);
   assert.equal(dropPlan(m, TERMS, orch, { kind: "team", slug: "first-dollar-race" }), null);
+});
+
+test("filterByMachine drops an orchestrator on another machine, so the team row opens a local lane", async () => {
+  const { filterByMachine } = await import("../../dot_config/herdr-app/mods/deck/lib/sidebar.js");
+  const m = buildSidebar({ spaces: SPACES, terminals: TERMS, asks: { "first-dollar-race": parseQueue(QUEUE) } });
+  const mac = filterByMachine(m, null);
+  assert.equal(mac.teams[0].orchestrator, null);
+  assert.equal(filterByMachine(m, "dev").teams[0].orchestrator.address, "dev/t1n");
 });

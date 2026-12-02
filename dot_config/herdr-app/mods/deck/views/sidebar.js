@@ -14,12 +14,12 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, terminals, focused, run, exec, notify, setAgentOrder, shared, setShared, window } from "herdr";
 import { shownChild } from "../lib/views.js";
 import { VIEW_KEY, MACHINES_KEY } from "../data.js";
-import { dropPlan, labelArgs } from "../lib/sidebar.js";
 import { buildSidebar, parseQueue, agentOrder, needsList, needsCount, nextAfter, sameTerminal, machineStats, filterByMachine, NAV_KEY, FOCUS_ASK_KEY, qualifyTerminal } from "../lib/sidebar.js";
 import { vimKey, initialVim, pending, gutter } from "../lib/sidebarkeys.js";
 import { repoColor } from "../lib/board.js";
 import { registerFocus } from "./focus.js";
 import { tokens, SANS, MONO } from "./ui.js";
+import { dropPlan, labelArgs } from "../lib/sidebar.js";
 
 const ASK_MS = 30_000;
 const ASK_TIMEOUT = 20_000;
@@ -426,6 +426,28 @@ export default class SidebarView extends View {
     });
   }
 
+  /**
+   * Below Teams every line is a drop target for leaving a team; a solo space's
+   * head and its agents can also be picked up. Tagged after the rows are drawn
+   * (team rows tag themselves), from each line's fold key or address.
+   */
+  tagSpaceDrags(lines, model) {
+    for (const l of lines) {
+      if (l.kind === "agent") {
+        const a = model.spaces.flatMap((s) => s.agents).find((x) => x.address === l.address);
+        l.drop = { kind: "spaces" };
+        l.drag = { kind: "agent", address: l.address, name: a?.name ?? l.address };
+      } else if (l.kind === "space") {
+        const id = String(l.fold ?? "").startsWith("space:") ? l.fold.slice(6) : null;
+        const s = id ? model.spaces.find((x) => x.id === id) : null;
+        l.drop = { kind: "spaces" };
+        l.drag = s?.agents.length ? { kind: "space", id: s.id, name: s.name } : null;
+      } else if (l.kind === "open" || l.kind === "add") {
+        l.drop = { kind: "spaces" };
+      }
+    }
+  }
+
   /** The question an orchestrator's drop waits on: go ahead or leave it where it is. */
   confirmBar(k, cx) {
     const plan = this.confirmDrop;
@@ -610,7 +632,7 @@ export default class SidebarView extends View {
       const open = isOpen(key, true);
       const waiting = agents.filter((a) => a.waits).length;
       const headAt = add(
-        { kind: "space", drop: { kind: "spaces" }, drag: s.agents.length ? { kind: "space", id: s.id, name: s.name } : null, fold: key, open: (cx) => this.setFold(key, null, cx) },
+        { kind: "space", fold: key, open: (cx) => this.setFold(key, null, cx) },
         this.sectionHead("sb-space-" + s.id, k, s.name, open, (cx) => this.toggle(key, true, cx),
           h_flex()
             .flex_none()
@@ -624,7 +646,7 @@ export default class SidebarView extends View {
       if (!agents.length) {
         const openSpace = () => run("space.select", { id: s.id });
         add(
-          { kind: "open", drop: { kind: "spaces" }, parent: headAt, space: s.id, open: openSpace },
+          { kind: "open", parent: headAt, space: s.id, open: openSpace },
           this.row("sb-open-" + s.id, k, false, openSpace)
             .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair))
             .child(div().flex_1().text_size(13.5).text_color(k.muted).child("no agents · open space")),
@@ -636,7 +658,7 @@ export default class SidebarView extends View {
         visible.push(a.address);
         const ring = on ? k.brand : k.chrome;
         add(
-          { kind: "agent", drop: { kind: "spaces" }, drag: { kind: "agent", address: a.address, name: a.name }, address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hit(s.name)), open: () => focusTerminal(a.address) },
+          { kind: "agent", address: a.address, space: a.space, tab: a.tab, parent: headAt, waits: a.waits, working: a.status === "working", match: Boolean(q) && (hit(a.name) || hit(s.name)), open: () => focusTerminal(a.address) },
           this.row("sb-agent-" + a.address, k, on, () => focusTerminal(a.address))
             .child(
               div()
@@ -665,7 +687,7 @@ export default class SidebarView extends View {
     if (!q) {
       const newSpace = () => run("space.new");
       add(
-        { kind: "add", drop: { kind: "spaces" }, open: newSpace },
+        { kind: "add", open: newSpace },
         this.row("sb-add-space", k, false, newSpace)
           .child(div().flex_none().w(20).h(20).rounded(5).bg(k.hair).flex().items_center().justify_center().child(icon("plus").w(11).h(11).text_color(k.text)))
           .child(div().flex_1().text_size(13.5).text_color(k.muted).child("Add a space")),
@@ -673,6 +695,7 @@ export default class SidebarView extends View {
       );
     }
 
+    this.tagSpaceDrags(lines, all);
     this.lines = lines;
     if (this.vim.cursor >= lines.length && lines.length) this.vim = { ...this.vim, cursor: lines.length - 1 };
     // The gutter is always shown: with the keyboard here it counts from the cursor,
