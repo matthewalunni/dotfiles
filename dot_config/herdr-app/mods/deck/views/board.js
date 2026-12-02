@@ -204,6 +204,13 @@ export function boardPane(issues, selected, k, onCard, onToggled, opts = {}) {
     .h_full()
     .on_mouse_move((e, cx) => {
       if (!dnd.press) return;
+      // A press whose release we never saw must not turn into a drag on a plain hover.
+      if (e.pressed_button !== "left") {
+        const was = dnd.key;
+        endDrag();
+        if (was) cx.notify();
+        return;
+      }
       if (!dnd.key) {
         if (Math.hypot(e.position.x - dnd.press.x, e.position.y - dnd.press.y) < DRAG_PX) return;
         dnd.key = dnd.press.key;
