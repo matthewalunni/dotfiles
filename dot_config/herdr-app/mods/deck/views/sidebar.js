@@ -624,7 +624,7 @@ export default class SidebarView extends View {
       }
     }
 
-    // Solo spaces, one section per project (spaces sharing a repo), agents as DMs
+    // Solo spaces, one section per space name (several spaces may share one), agents as DMs
     for (const g of projectGroups(m.spaces)) {
       const multi = g.spaces.length > 1;
       const hitGroup = hit(g.name) || g.spaces.some((s) => hit(s.name));
