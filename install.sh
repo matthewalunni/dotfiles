@@ -57,6 +57,13 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     apply_dotfiles
 
     info "Installing Homebrew packages..."
+    # Homebrew 7 refuses third-party taps until they are trusted; the Brewfile
+    # listing a tap is the decision to trust it. (chezmoi's darwin package
+    # script does the same before its own bundle.)
+    if brew trust --help &>/dev/null; then
+        taps=$(sed -n 's/^tap "\([^"]*\)".*/\1/p' "$HOME/.local/share/chezmoi/Brewfile")
+        [[ -n "$taps" ]] && brew trust --tap $taps >/dev/null || true
+    fi
     if brew bundle --file="$HOME/.local/share/chezmoi/Brewfile"; then
         success "Homebrew packages installed"
     else
